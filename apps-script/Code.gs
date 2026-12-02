@@ -474,6 +474,13 @@ function normalizeCourseNaming_(naming) {
     if (typeof perTerm !== 'number' || !isFinite(perTerm) || Math.floor(perTerm) !== perTerm || perTerm < 1 || perTerm > 60) throw new Error('每期堂數須為 1 至 60 的整數');
     if (naming.mode === 'classical') normalized.lessonsPerTerm = perTerm;
   }
+  if (Object.prototype.hasOwnProperty.call(naming, 'restartPerTerm')) {
+    if (typeof naming.restartPerTerm !== 'boolean') throw new Error('每期重新編號設定格式不正確');
+    if (naming.restartPerTerm) {
+      if (normalized.mode !== 'classical' || normalized.lessonsPerTerm === undefined || normalized.startNo > normalized.lessonsPerTerm) throw new Error('每期重新編號須指定古文每期堂數，開始堂數須在該期範圍內');
+      normalized.restartPerTerm = true;
+    }
+  }
   return normalized;
 }
 
@@ -688,7 +695,7 @@ function buildFeed_() {
   return {
     ok: true,
     bridgeVersion: '2026-11-18-ilab-v1',
-    capabilities: { sessionTitles: true, convertToSeries: true, saveSeries: true, privateRemarks: true, typeOnly: true, sessionRemarks: true, courseNaming: true, courseOfferings: true },
+    capabilities: { sessionTitles: true, convertToSeries: true, saveSeries: true, privateRemarks: true, typeOnly: true, sessionRemarks: true, courseNaming: true, courseOfferings: true, courseTermNumbering: true },
     generatedAt: now.toISOString(),
     timeZone: CONFIG.TIME_ZONE,
     types: CONFIG.TYPES.map(function (t) { return { key: t.key, label: t.label, hex: t.hex, colorIds: t.colorIds }; }),

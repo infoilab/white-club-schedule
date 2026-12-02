@@ -6497,6 +6497,7 @@
       if (FORMAL_FEED && payload.sessions?.some(s => s.autoTitle !== undefined || s.remark !== undefined) && feedBridgeCapabilities.sessionRemarks !== true) throw new Error('資料橋尚未確認支援逐堂名稱與備註，請重新整理日曆後再試');
       if (FORMAL_FEED && (payload.naming !== undefined || payload.action === 'getSeriesNaming') && feedBridgeCapabilities.courseNaming !== true) throw new Error('資料橋尚未確認支援課程命名設定，請重新整理日曆後再試');
       if (payload.naming?.mode === 'classical' && payload.naming.lessonsPerTerm !== undefined && feedBridgeCapabilities.courseOfferings !== true) throw new Error('資料橋尚未確認支援古文可選場次，請重新整理日曆後再試');
+      if (payload.naming?.restartPerTerm === true && feedBridgeCapabilities.courseTermNumbering !== true) throw new Error('資料橋尚未確認支援古文每期重編，請重新整理日曆後再試');
       const generation = cloudAuthGeneration, user = cloudUser;
       const idToken = await user.getIdToken();
       if (generation !== cloudAuthGeneration || user !== cloudUser || !approvedCloudUser() || options.signal?.aborted) throw new Error('登入狀態已改變，已停止日曆請求');
@@ -6532,7 +6533,20 @@
         const lessonsPerTerm = number('lessonsPerTerm', 60, '每期堂數');
         if (value.mode === 'classical') normalized.lessonsPerTerm = lessonsPerTerm;
       }
+      if (Object.prototype.hasOwnProperty.call(value, 'restartPerTerm')) {
+        if (typeof value.restartPerTerm !== 'boolean') throw new Error('每期重編設定必須是布林值');
+        if (value.restartPerTerm === true) {
+          if (value.mode !== 'classical' || normalized.lessonsPerTerm === undefined) throw new Error('每期重編必須設定古文模式及每期堂數');
+          if (normalized.startNo > normalized.lessonsPerTerm) throw new Error(`期內開始堂數請填 1 至 ${normalized.lessonsPerTerm}`);
+          normalized.restartPerTerm = true;
+        }
+      }
       return normalized;
+    }
+
+    // Reset mode displays a local L, but identity and offsets use one stable global ordinal.
+    function courseNamingBaseline(config) {
+      return config.restartPerTerm === true ? (config.term - 1) * config.lessonsPerTerm + config.startNo : config.startNo;
     }
 
     function normalizeLessonIdentity(value) {
@@ -6552,15 +6566,24 @@
       const config = normalizeCourseNaming(naming);
       if (config.mode !== 'classical' || config.lessonsPerTerm === undefined) return undefined;
       if (!Number.isInteger(offset) || offset < 0) throw new Error('未能確認新課堂識別資料');
-      const lessonNo = config.startNo + Math.floor(offset / config.parts);
-      return normalizeLessonIdentity({ lessonNo, term: config.term + Math.floor((lessonNo - 1) / config.lessonsPerTerm) - Math.floor((config.startNo - 1) / config.lessonsPerTerm), offering: offset % config.parts + 1 });
+      const lessonNo = courseNamingBaseline(config) + Math.floor(offset / config.parts);
+      const term = config.restartPerTerm === true ? Math.floor((lessonNo - 1) / config.lessonsPerTerm) + 1 : config.term + Math.floor((lessonNo - 1) / config.lessonsPerTerm) - Math.floor((config.startNo - 1) / config.lessonsPerTerm);
+      return normalizeLessonIdentity({ lessonNo, term, offering: offset % config.parts + 1 });
     }
 
     function savedLessonIdentity(session) {
       try {
         if (session?.lessonIdentity !== undefined) return normalizeLessonIdentity(session.lessonIdentity);
         const parsed = parseCourseLessonTitle(session?.title);
-        return parsed?.mode === 'classical' ? normalizeLessonIdentity({ lessonNo: parsed.lesson, term: parsed.term, offering: parsed.part }) : null;
+        if (parsed?.mode !== 'classical') return null;
+        let lessonNo = parsed.lesson;
+        // Never reinterpret unmarked legacy cumulative titles as local L numbers.
+        if (session?.naming?.restartPerTerm === true) {
+          const config = normalizeCourseNaming(session.naming);
+          if (parsed.lesson < 1 || parsed.lesson > config.lessonsPerTerm) return null;
+          lessonNo = (parsed.term - 1) * config.lessonsPerTerm + parsed.lesson;
+        }
+        return normalizeLessonIdentity({ lessonNo, term: parsed.term, offering: parsed.part });
       } catch (_) { return null; }
     }
 
@@ -6588,6 +6611,11 @@
 
     function courseLessonTitle(course, naming, offset) {
       const config = normalizeCourseNaming(naming);
+      if (config.restartPerTerm === true) {
+        const identity = courseLessonIdentity(config, offset);
+        const localLesson = (identity.lessonNo - 1) % config.lessonsPerTerm + 1;
+        return `${String(course || '').trim() ? String(course).trim() + ' ' : ''}L${localLesson}・${identity.term}期・${identity.offering}節`;
+      }
       const lesson = config.startNo + Math.floor(offset / config.parts);
       const prefix = `${String(course || '').trim() ? String(course).trim() + ' ' : ''}L${lesson}`;
       if (config.mode === 'classical' && config.lessonsPerTerm !== undefined) {
@@ -6746,12 +6774,13 @@
             ${!isNew && !isSeries ? '<p class="rounded-lg bg-blue-50 border border-blue-100 px-3 py-2 text-xs text-blue-800">原活動會保留為第 1 堂；儲存後轉為多堂系列，不會重複建立原活動</p>' : ''}
             <div class="rounded-xl border border-blue-200 bg-blue-50/40 p-3 space-y-3">
               <div class="ee-naming-grid" id="ee-naming-grid" role="group" aria-label="課程命名設定">
-                <label><span class="ee-plan-setting-label">命名模式</span><select id="ee-naming-mode" class="mt-1 ee-plan-setting-input ${inputCls}"><option value="general" ${initialNaming.mode === 'general' ? 'selected' : ''}>一般模式</option><option value="classical" ${initialNaming.mode === 'classical' ? 'selected' : ''}>古文模式</option></select></label>
+                <label><span class="ee-plan-setting-label">命名模式</span><select id="ee-naming-mode" class="mt-1 ee-plan-setting-input ${inputCls}"><option value="general" ${initialNaming.mode === 'general' ? 'selected' : ''}>一般模式</option><option value="classical" ${initialNaming.restartPerTerm === true ? 'selected' : ''}>古文・重編</option><option value="classical-continuous" ${initialNaming.mode === 'classical' && initialNaming.restartPerTerm !== true ? 'selected' : ''}>古文・接續</option></select></label>
                 <label><span class="ee-plan-setting-label">開始堂數</span><input id="ee-start-no" type="number" min="1" max="9999" step="1" value="${initialNaming.startNo}" class="mt-1 ee-plan-setting-input ${inputCls}"></label>
                 <label data-classical-setting class="hidden"><span class="ee-plan-setting-label">開始期數</span><input id="ee-term" type="number" min="1" max="999" step="1" value="${initialNaming.term}" class="mt-1 ee-plan-setting-input ${inputCls}"></label>
                 <label data-classical-setting class="hidden"><span class="ee-plan-setting-label">每期堂數</span><input id="ee-lessons-per-term" type="number" min="1" max="60" step="1" value="${initialNaming.lessonsPerTerm || 4}" class="mt-1 ee-plan-setting-input ${inputCls}"></label>
-                <label data-classical-setting class="hidden"><span class="ee-plan-setting-label">每堂場次</span><input id="ee-parts" type="number" min="1" max="12" step="1" value="${initialNaming.mode === 'classical' ? initialNaming.parts : 2}" class="mt-1 ee-plan-setting-input ${inputCls}"></label>
+                <label data-classical-setting class="hidden"><span id="ee-parts-label" class="ee-plan-setting-label">每堂場次</span><input id="ee-parts" type="number" min="1" max="12" step="1" value="${initialNaming.mode === 'classical' ? initialNaming.parts : 2}" class="mt-1 ee-plan-setting-input ${inputCls}"></label>
               </div>
+              <p id="ee-naming-explanation" class="ee-naming-preview font-bold text-blue-800 break-words"></p>
               <p id="ee-naming-preview" class="ee-naming-preview font-bold text-blue-800 break-words" aria-live="polite"></p>
               <div class="flex flex-wrap items-center justify-between gap-1 border-t border-blue-100 pt-3"><h4 class="ee-plan-heading font-black text-blue-800">自動推算每週排堂</h4><span class="text-xs text-blue-700">每週同一時段開課</span></div>
               <div class="ee-schedule-grid">
@@ -6812,9 +6841,9 @@
       const skipOptions = () => ({ skipHolidays: $('ee-skip-holidays').checked, skipDate: $('ee-skip-date').value });
       const sortRows = () => rows.sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
       const courseTitle = () => (['plan', 'series'].includes(getScope()) ? $('ee-title').value : (isNew ? $('ee-title').value : editingTitles.series)).trim();
-      const namingValues = () => normalizeCourseNaming({ mode: $('ee-naming-mode').value, startNo: Number($('ee-start-no').value), term: Number($('ee-term').value), parts: Number($('ee-parts').value), ...($('ee-naming-mode').value === 'classical' ? { lessonsPerTerm: Number($('ee-lessons-per-term').value) } : {}) });
-      // Dates are UI planning defaults, not private metadata. Each stream follows
-      // the same weekly/holiday helper independently, then interleaves by lesson.
+      const namingValues = () => normalizeCourseNaming({ mode: $('ee-naming-mode').value === 'general' ? 'general' : 'classical', startNo: Number($('ee-start-no').value), term: Number($('ee-term').value), parts: Number($('ee-parts').value), ...($('ee-naming-mode').value !== 'general' ? { lessonsPerTerm: Number($('ee-lessons-per-term').value) } : {}), ...($('ee-naming-mode').value === 'classical' ? { restartPerTerm: true } : {}) });
+      // Dates are planning defaults, not private metadata. Legacy streams remain
+      // independent; reset mode advances/skips every session in a teaching week together.
       const offeringDates = {};
       const offeringDateDefaults = {};
       const offeringDateEdited = new Set();
@@ -6831,14 +6860,30 @@
             const date = offeringDates[part] ?? saved?.date ?? addDaysYMD($('ee-first-date').value || firstExisting.date, part - 1);
             offeringDates[part] = date;
             if (!saved && !offeringDateEdited.has(String(part)) && offeringDateDefaults[part] === undefined) offeringDateDefaults[part] = date;
-            return `<label><span class="ee-plan-setting-label">首堂 ${String.fromCharCode(64 + part)} 場日期</span><input id="ee-first-date-${String.fromCharCode(64 + part).toLowerCase()}" data-offering-part="${part}" type="date" value="${escapeHtml(date)}" class="mt-1 ee-plan-setting-input ${inputCls}"></label>`;
+            return `<label><span class="ee-plan-setting-label">${config.restartPerTerm === true ? `首堂第${part}節日期` : `首堂 ${String.fromCharCode(64 + part)} 場日期`}</span><input id="ee-first-date-${String.fromCharCode(64 + part).toLowerCase()}" data-offering-part="${part}" type="date" value="${escapeHtml(date)}" class="mt-1 ee-plan-setting-input ${inputCls}"></label>`;
           }).join('');
           container.querySelectorAll('[data-offering-part]').forEach(input => input.addEventListener('input', () => { offeringDates[input.dataset.offeringPart] = input.value; offeringDateEdited.add(input.dataset.offeringPart); delete offeringDateDefaults[input.dataset.offeringPart]; }));
         }
+        container.querySelectorAll('label').forEach((label, i) => { label.querySelector('span').textContent = config.restartPerTerm === true ? `首堂第${i + 2}節日期` : `首堂 ${String.fromCharCode(66 + i)} 場日期`; });
+        container.setAttribute('aria-label', config.restartPerTerm === true ? '同堂其他節的首堂日期' : '其他可選場次首堂日期');
+      };
+      const buildTeachingWeekPlan = (dates, count) => {
+        dates.forEach(date => buildWeeklyBookingPlan({ ...firstValues(), date }, 1, weeks()));
+        const ordered = [...dates].sort();
+        if (parseYMD(ordered.at(-1)) - parseYMD(ordered[0]) >= 7 * 86400000) throw new Error('同一堂各節首堂日期必須相隔少於 7 日，不能把第二節排到下一週');
+        const result = [], options = skipOptions();
+        for (let attempts = 0; result.length < count * dates.length && attempts < count + 120; attempts++) {
+          const weekDates = dates.map(date => addDaysYMD(date, 7 * weeks() * attempts));
+          if (weekDates.some(date => options.skipHolidays && !!HK_HOLIDAYS[date] || options.skipDate && date === options.skipDate)) continue;
+          result.push(...weekDates.map(date => ({ ...firstValues(), date })));
+        }
+        if (result.length !== count * dates.length) throw new Error('未能排齊同週課堂，請檢查停課設定');
+        return result;
       };
       const buildOfferingPlan = (config, count) => {
         const max = Math.floor(60 / config.parts);
         if (!Number.isInteger(count) || count < 1 || count > max) throw new Error(`內容堂數請填 1 至 ${max}（每堂 ${config.parts} 個可選場次，最多 60 場）；不會自動減少堂數`);
+        if (config.restartPerTerm === true) return buildTeachingWeekPlan(Array.from({ length: config.parts }, (_, i) => i === 0 ? $('ee-first-date').value : offeringDates[i + 1]), count);
         const streams = Array.from({ length: config.parts }, (_, i) => buildWeeklyBookingPlan({ ...firstValues(), date: i === 0 ? $('ee-first-date').value : offeringDates[i + 1] }, count, weeks(), skipOptions()));
         return Array.from({ length: count }, (_, lesson) => streams.map(stream => stream[lesson])).flat();
       };
@@ -6852,6 +6897,7 @@
         return [...byId.values()].map(row => {
           const identity = rowIdentity(row, config);
           if (!identity) throw new Error('未能確認已儲存課堂的堂數／場次識別資料（可能曾手動改名）。請先補回有效課堂識別資料；未新增或重新排堂，也不會按日期次序猜測');
+          if (config.restartPerTerm === true && identity.term !== Math.floor((identity.lessonNo - 1) / config.lessonsPerTerm) + 1) throw new Error('已儲存課堂的期數與全域課堂識別資料不符；未新增或重新排堂，也不會重新解讀舊堂名');
           const key = identityKey(identity);
           if (keys.has(key)) throw new Error('已儲存課堂的堂數／場次識別資料重複，未新增或重新排堂。請先確認各課堂識別資料');
           keys.set(key, row);
@@ -6861,9 +6907,10 @@
       const nextNamingOffset = config => {
         if (config.lessonsPerTerm !== undefined) {
           const identities = modernNamingRows(config);
-          const lastLesson = Math.max(config.startNo - 1, ...identities.map(item => item.identity.lessonNo));
+          const baseline = courseNamingBaseline(config);
+          const lastLesson = Math.max(baseline - 1, ...identities.map(item => item.identity.lessonNo));
           // +加一堂 always starts a NEW content lesson, never refills a deleted B.
-          return (lastLesson - config.startNo + 1) * config.parts;
+          return (lastLesson - baseline + 1) * config.parts;
         }
         let last = -1;
         for (const row of rows.concat(namingBasis)) {
@@ -6889,12 +6936,16 @@
         return `row${index}`;
       };
       const updateAutoTitles = () => {
-        const classical = $('ee-naming-mode').value === 'classical';
+        const classical = $('ee-naming-mode').value !== 'general';
+        const restart = $('ee-naming-mode').value === 'classical';
         $('ee-naming-grid').classList.toggle('ee-classical-mode', classical);
         form.querySelectorAll('[data-classical-setting]').forEach(label => label.classList.toggle('hidden', !classical));
-        $('ee-first-date-label').textContent = classical ? '首堂 A 場日期' : '首堂開課日';
+        $('ee-start-no').max = String(restart ? Number($('ee-lessons-per-term').value) || 4 : 9999);
+        $('ee-parts-label').textContent = restart ? '每堂節數' : '每堂場次';
+        $('ee-first-date-label').textContent = restart ? '首堂第1節日期' : classical ? '首堂 A 場日期' : '首堂開課日';
         $('ee-count-label').textContent = classical ? '內容堂數' : '預設堂數';
-        $('ee-count-hint').textContent = classical ? '堂數指內容堂數；同一堂的 A／B（及其他）日期是可選場次，學員只選其中一場，不是必須上兩節。每場建立一個日曆活動，可各自改名、日期時間及備註；最後一期毋須排滿。已儲存及手動堂名保留。' : '預設堂數就是實際活動數。命名設定只套用新堂；已儲存及手動堂名保留，每堂仍可改名、日期時間及備註。';
+        $('ee-naming-explanation').textContent = restart ? '同週兩節・每期由 L1 開始' : classical ? '舊制接續・跨期累積 L 堂號・各場日期獨立推算' : '';
+        $('ee-count-hint').textContent = restart ? '堂數指內容堂數；同一週各節教相同的 L 堂，每期由 L1 重編。各節首堂日期須相隔少於 7 日，可同日；假期／停課日會整週一起略過。每節建立一個日曆活動，可各自改名、日期時間及備註；最後一期毋須排滿。已儲存及手動堂名保留。' : classical ? '堂數指內容堂數；同一堂的 A／B（及其他）日期是可選場次，學員只選其中一場，不是必須上兩節。每場建立一個日曆活動，可各自改名、日期時間及備註；最後一期毋須排滿。已儲存及手動堂名保留。' : '預設堂數就是實際活動數。命名設定只套用新堂；已儲存及手動堂名保留，每堂仍可改名、日期時間及備註。';
         let config;
         try { config = namingValues(); } catch (error) { $('ee-naming-preview').textContent = error.message; return; }
         syncOfferingDates(config);
@@ -6913,7 +6964,7 @@
           if (input && document.activeElement !== input) input.value = row.title;
         });
         const contentLessons = new Set(rows.map((row, i) => contentLessonKey(row, i, config))).size;
-        $('ee-list-count').textContent = classical ? `${contentLessons}堂・${rows.length}場` : String(rows.length);
+        $('ee-list-count').textContent = classical ? `${contentLessons}堂・${rows.length}${restart ? '節' : '場'}` : String(rows.length);
         $('ee-naming-preview').textContent = `命名示例：${courseLessonTitle(courseTitle(), config, 0)} → ${courseLessonTitle(courseTitle(), config, 1)}`;
         } catch (error) { $('ee-naming-preview').textContent = error.message; }
       };
@@ -7007,7 +7058,16 @@
         applyScope();
       };
       $('ee-title').addEventListener('input', updateAutoTitles);
-      ['ee-naming-mode', 'ee-start-no', 'ee-term', 'ee-lessons-per-term', 'ee-parts'].forEach(id => $(id).addEventListener('input', updateAutoTitles));
+      let previousNamingMode = $('ee-naming-mode').value;
+      $('ee-naming-mode').addEventListener('input', () => {
+        // Only an explicit mode switch converts a global start number to its local L.
+        // Merely loading an old course never clamps its saved value or changes its phase.
+        const n = Number($('ee-lessons-per-term').value), start = Number($('ee-start-no').value);
+        if ($('ee-naming-mode').value === 'classical' && previousNamingMode !== 'classical' && Number.isInteger(n) && n > 0 && Number.isInteger(start) && start > n) $('ee-start-no').value = String((start - 1) % n + 1);
+        previousNamingMode = $('ee-naming-mode').value;
+        updateAutoTitles();
+      });
+      ['ee-start-no', 'ee-term', 'ee-lessons-per-term', 'ee-parts'].forEach(id => $(id).addEventListener('input', updateAutoTitles));
       $('ee-first-date').addEventListener('input', () => {
         for (const part of Object.keys(offeringDateDefaults)) {
           offeringDates[part] = addDaysYMD($('ee-first-date').value || firstExisting.date, Number(part) - 1);
@@ -7074,14 +7134,16 @@
             const count = config.parts;
             if (rows.length + count > 60) throw new Error('最多 60 場；剩餘位置不足以加入這堂的可選場次');
             const identityRows = modernNamingRows(config);
-            const additions = Array.from({ length: count }, (_, i) => {
+            const planned = Array.from({ length: count }, (_, i) => {
               const nextOffset = offset + i, part = nextOffset % config.parts + 1;
               const identity = courseLessonIdentity(config, nextOffset);
               const last = identityRows.filter(item => item.identity.offering === part && item.row.date).sort((a, b) => a.identity.lessonNo - b.identity.lessonNo).at(-1);
-              const gap = last ? Math.max(1, identity.lessonNo - last.identity.lessonNo) : 0;
-              const first = { ...firstValues(), date: last ? addDaysYMD(last.row.date, 7 * weeks() * gap) : part === 1 ? $('ee-first-date').value : offeringDates[part] };
-              return { ...makeRow(buildWeeklyBookingPlan(first, 1, weeks(), skipOptions())[0]), namingOffset: nextOffset, lessonIdentity: identity };
+              const gap = last ? Math.max(1, identity.lessonNo - last.identity.lessonNo) : config.restartPerTerm === true ? Math.floor(offset / config.parts) : 0;
+              const anchor = last ? last.row.date : part === 1 ? $('ee-first-date').value : offeringDates[part];
+              return { nextOffset, identity, first: { ...firstValues(), date: addDaysYMD(anchor, 7 * weeks() * gap) } };
             });
+            const sessions = config.restartPerTerm === true ? buildTeachingWeekPlan(planned.map(item => item.first.date), 1) : planned.map(item => buildWeeklyBookingPlan(item.first, 1, weeks(), skipOptions())[0]);
+            const additions = planned.map((item, i) => ({ ...makeRow(sessions[i]), namingOffset: item.nextOffset, lessonIdentity: item.identity }));
             rows.push(...additions);
           } else {
             sortRows();
@@ -7099,17 +7161,18 @@
           const config = namingValues();
           await ensureNamingBasis();
           if (!activeEditor()) return;
-          if (config.lessonsPerTerm !== undefined) modernNamingRows(config); // Resolve EVERY saved row before touching dates or IDs.
+          const completeIdentityRows = config.lessonsPerTerm !== undefined ? modernNamingRows(config) : []; // Resolve EVERY saved row before touching dates or IDs.
           const next = config.lessonsPerTerm !== undefined ? buildOfferingPlan(config, Number($('ee-count').value)) : buildWeeklyBookingPlan(firstValues(), Number($('ee-count').value), weeks(), skipOptions());
           let regenerated;
           if (config.lessonsPerTerm !== undefined) {
             const originalsByIdentity = new Map(rows.map(row => [identityKey(rowIdentity(row, config)), row]));
             const plannedKeys = new Set(next.map((_, i) => identityKey(courseLessonIdentity(config, i))));
+            if (config.restartPerTerm === true && completeIdentityRows.some(({ row, identity }) => row.source && !originalsByIdentity.has(identityKey(identity)) && plannedKeys.has(identityKey(identity)))) throw new Error('新排堂與目前日期範圍外已儲存的課堂識別資料重複；未重新排堂或建立新活動，原有課堂及備註已保留');
             // Changing the naming start is for NEW lessons, not permission to replace
             // saved IDs with different lessons. Count-only regeneration can trim rows.
             const savedRows = rows.filter(row => row.source && !conversionOriginal(row.source));
             const savedStart = Math.min(...savedRows.map(row => rowIdentity(row, config).lessonNo));
-            if (savedRows.length && config.startNo !== savedStart && savedRows.some(row => !plannedKeys.has(identityKey(rowIdentity(row, config))))) throw new Error('新的開始堂數與已儲存課堂識別資料不符；未重新排堂。命名設定只套用新堂，原有課堂及備註已保留');
+            if (savedRows.length && courseNamingBaseline(config) !== savedStart && savedRows.some(row => !plannedKeys.has(identityKey(rowIdentity(row, config))))) throw new Error('新的開始堂數與已儲存課堂識別資料不符；未重新排堂。命名設定只套用新堂，原有課堂及備註已保留');
             regenerated = next.map((session, i) => {
               const identity = courseLessonIdentity(config, i);
               const original = originalsByIdentity.get(identityKey(identity));
@@ -7170,6 +7233,7 @@
           if (!rows.length) return showError(isNew ? '最少要有一堂' : '最少要保留一堂；想刪除整個課程請按刪除整個課程');
           let naming;
           try { naming = namingValues(); } catch (error) { return showError(error.message); }
+          if (!ILAB_TEST_MODE && naming.restartPerTerm === true && feedBridgeCapabilities.courseTermNumbering !== true) return showError('日曆資料橋尚未確認支援古文每期重編，請重新整理或聯絡管理員更新 iLab 部署');
           for (let i = 0; i < rows.length; i++) {
             if (!validDate(rows[i].date)) return showError(`第 ${i + 1} 堂未填有效日期`);
             if (!allDay && !validTimes(rows[i])) return showError(`第 ${i + 1} 堂：結束時間要遲過開始時間`);

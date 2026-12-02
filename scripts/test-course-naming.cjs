@@ -777,6 +777,44 @@ for (const identity of badIdentities) for (const action of ['create', 'convertTo
   zeroWrites(h, requestFor(action, offeringNaming(), sessions), /場次身份/);
 });
 
+const restartNaming = (extra = {}) => ({ mode: 'classical', startNo: 1, term: 1, parts: 2, lessonsPerTerm: 4, restartPerTerm: true, ...extra });
+test('restart marker is explicitly whitelisted; absence/false preserves exact old naming contract', () => {
+  const h = harness();
+  assert.deepEqual(clone(h.ctx.normalizeCourseNaming_(restartNaming({ secret: 'PRIVATE: discard' }))), restartNaming());
+  const legacy = offeringNaming();
+  assert.deepEqual(clone(h.ctx.normalizeCourseNaming_(legacy)), legacy);
+  assert.deepEqual(clone(h.ctx.normalizeCourseNaming_({ ...legacy, restartPerTerm: false })), legacy);
+  assert.equal(h.feed().capabilities.courseTermNumbering, true);
+});
+test('reset titles repeat L1 in phase2 but persist unique global identity and private notes', () => {
+  const h = harness(), dates = ['2026-11-21','2026-11-22','2026-11-28','2026-11-29','2026-12-05','2026-12-06','2026-12-12','2026-12-13','2026-12-19','2026-12-20'];
+  const sessions = dates.map((date, i) => {
+    const ordinal = Math.floor(i / 2) + 1, term = Math.floor((ordinal - 1) / 4) + 1, local = (ordinal - 1) % 4 + 1, offering = i % 2 + 1;
+    return row(date, { title: '古文 L' + local + '・' + term + '期・' + offering + '節', lessonIdentity: { lessonNo: ordinal, term, offering }, remark: 'PRIVATE: session' + i });
+  });
+  const result = h.run(requestFor('create', restartNaming(), sessions));
+  const events = ordered(h); assert.equal(events.length, dates.length);
+  for (const [i, e] of events.entries()) {
+    assert.equal(e.summary, sessions[i].title); assert.equal(e.description, sessions[i].remark);
+    assert.deepEqual(h.map(e).naming, restartNaming()); assert.deepEqual(h.map(e).lessonIdentity, sessions[i].lessonIdentity); assertPrivate(h.map(e));
+  }
+  const read = h.run({ action: 'getSeriesNaming', seriesId: result.seriesId });
+  assert.equal(read.events.length, dates.length); assert.deepEqual(read.events.at(-1).lessonIdentity, { lessonNo: 5, term: 2, offering: 2 });
+  assert.equal(read.events.at(-1).title, '古文 L1・2期・2節');
+});
+for (const action of ['create', 'convertToSeries', 'saveSeries']) test(action + ' saves restart marker with source IDs and exact supplied titles', () => {
+  const h = harness(initialFor(action)), naming = restartNaming();
+  const sessions = namedRowsFor(action).map((s, i) => ({ ...s, title: '古文 L1・1期・' + (i + 1) + '節', lessonIdentity: { lessonNo: 1, term: 1, offering: i + 1 } }));
+  h.run(requestFor(action, naming, sessions));
+  for (const e of ordered(h)) { assert.deepEqual(h.map(e).naming, naming); assertPrivate(h.map(e)); }
+  if (action === 'convertToSeries') assert.ok(h.db.has('original'));
+  if (action === 'saveSeries') assert.ok(h.db.has('a'));
+});
+const badRestart = [restartNaming({ startNo: 5 }), restartNaming({ mode: 'general' }), { mode: 'classical', startNo: 1, term: 1, parts: 2, restartPerTerm: true }, ...[0,1,null,'true',{}].map(restartPerTerm => restartNaming({ restartPerTerm }))];
+for (const naming of badRestart) for (const action of ['create', 'convertToSeries', 'saveSeries']) test(action + ' rejects invalid restart settings before writes: ' + JSON.stringify(naming), () => {
+  const h = harness(initialFor(action)); zeroWrites(h, requestFor(action, naming, namedRowsFor(action)), /重新編號/);
+});
+
 console.log('\nAll ' + passed + ' offline course-naming checks passed.');
 console.log('Bridge: ' + bridgePath);
 console.log('Only in-memory Calendar/Utilities/Cache/Lock/ContentService VM mocks were used; network/API access is blocked.');

@@ -20,7 +20,7 @@ async function newPlan(p,{name='CS Course',start=4,count=3,mode='general',term=3
   await p.locator('[data-booking-mode="plan"]').click();
   await p.locator('#ee-naming-mode').selectOption(mode);
   await p.locator('#ee-start-no').fill(String(start));
-  if(mode==='classical') { await p.locator('#ee-term').fill(String(term)); await p.locator('#ee-parts').fill(String(parts)); }
+  if(mode==='classical-continuous') { await p.locator('#ee-term').fill(String(term)); await p.locator('#ee-parts').fill(String(parts)); }
   await p.locator('#ee-first-date').fill(DAY);
   await p.locator('#ee-count').fill(String(count));
   await p.locator('#ee-skip-holidays').uncheck();
@@ -84,7 +84,7 @@ async function assertGeometry(p,width) {
   assert.equal((await records(p)).find(e=>e.id===firstId).remark,'PRIVATE 第一堂');
   ok('add L7 then insert date and delete: saved names fixed, notes attached to same ID');
 
-  await newPlan(p,{name:'古文',mode:'classical',start:9,count:3,term:3,parts:2});
+  await newPlan(p,{name:'古文',mode:'classical-continuous',start:9,count:3,term:3,parts:2});
   const classical=['古文 L9・3期・A場','古文 L9・3期・B場','古文 L10・3期・A場','古文 L10・3期・B場','古文 L11・3期・A場','古文 L11・3期・B場'];
   assert.deepEqual(await titles(p),classical); assert.equal(await p.locator('#ee-list-count').innerText(),'3堂・6場');
   await input(p,1,'title').fill('古文 L9・3期・B場 補堂');
@@ -95,7 +95,7 @@ async function assertGeometry(p,width) {
   await p.locator('#ee-sessions [data-row="2"] summary').click(); await input(p,2,'remark').fill('PRIVATE 古文');
   await save(p); const ancient=(await records(p)).filter(e=>e.seriesTitle==='古文');
   assert.equal(ancient.length,6); assert.ok(ancient.every(e=>e.naming.parts===2&&e.naming.term===3));
-  await whole(p,ancient[0].id); assert.equal(await p.locator('#ee-naming-mode').inputValue(),'classical');
+  await whole(p,ancient[0].id); assert.equal(await p.locator('#ee-naming-mode').inputValue(),'classical-continuous');
   assert.equal(await p.locator('#ee-term').inputValue(),'3'); assert.equal(await p.locator('#ee-parts').inputValue(),'2');
   assert.deepEqual(await titles(p),ancient.map(e=>e.title));
   await p.locator('#ee-parts').fill('3'); assert.deepEqual(await titles(p),ancient.map(e=>e.title));
@@ -105,7 +105,7 @@ async function assertGeometry(p,width) {
   await save(p); assert.equal((await records(p)).find(e=>e.id===ancient[2].id).remark,'PRIVATE 古文');
   ok('classical exact punctuation, three content lessons make six alternative offerings, manual override, persisted config, next L12 A/B, private notes');
 
-  await newPlan(p,{name:'古文',mode:'classical',start:9,count:1,term:3,parts:1});
+  await newPlan(p,{name:'古文',mode:'classical-continuous',start:9,count:1,term:3,parts:1});
   assert.deepEqual(await titles(p),['古文 L9・3期・A場']);
   await p.locator('#ee-add-session').click(); assert.equal((await titles(p)).at(-1),'古文 L10・3期・A場'); await cancel(p);
   ok('classical one part advances L, draft cancelled without writes');
@@ -161,7 +161,7 @@ async function assertGeometry(p,width) {
 
   for(const width of process.argv.includes('--flows-only')?[]:[1440,730,640,375,320]) {
    const t=await setup(b,width); const p=t.page;
-   await newPlan(p,{name:'古文',mode:'classical',start:9,count:2,term:3,parts:2});
+   await newPlan(p,{name:'古文',mode:'classical-continuous',start:9,count:2,term:3,parts:2});
    await assertGeometry(p,width);
    if(width===730||width===375) await p.locator('#ee-plan-fields').screenshot({path:`/home/ubuntu/course-naming-${width}.png`});
    assert.equal(t.serviceRequests.length,0); assert.deepEqual(t.errors,[]); await t.context.close();
