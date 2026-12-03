@@ -8,7 +8,7 @@ const UI_ROOT = process.env.WHITECLUB_UI_HARNESS || path.resolve(__dirname, '..'
 const {chromium} = require(require.resolve('playwright', {paths: [UI_ROOT]}));
 const {setup} = require(path.join(UI_ROOT, 'test-ui.cjs'));
 const ROOT = path.resolve(__dirname, '..');
-const titleValues = p => p.locator('#ee-sessions input[data-field="title"]').evaluateAll(es=>es.map(e=>e.value));
+const titleValues = p => p.locator('#ee-sessions [data-field="title"]').evaluateAll(es=>es.map(e=>e.value));
 const dateValues = p => p.locator('#ee-sessions input[data-field="date"]').evaluateAll(es=>es.map(e=>e.value));
 const field = (p,i,name) => p.locator(`#ee-sessions [data-row="${i}"] [data-field="${name}"]`);
 const records = p => p.evaluate(()=>readIlabTestEvents());

@@ -6710,6 +6710,7 @@
             #ee-sessions .ee-row-note[open] > summary { width: fit-content; padding: 4px 9px; color: #1d4ed8; }
             #ee-sessions .ee-row-note textarea { width: 100%; min-width: 0; box-sizing: border-box; margin-top: 6px; font-size: 12px; line-height: 18px; resize: vertical; }
             #ee-sessions .ee-row-input { height: 36px; min-width: 0; max-width: 100%; padding: 3px 4px; font-size: 12px; line-height: 20px; box-sizing: border-box; }
+            #ee-sessions textarea.ee-row-title { min-height: 36px; height: auto; padding: 7px 4px; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
             #ee-sessions .ee-row-input::-webkit-date-and-time-value { min-width: 0; text-align: left; }
             #ee-sessions .ee-row-input::-webkit-calendar-picker-indicator { margin: 0; padding: 0; width: 12px; }
             #ee-sessions .ee-session-row.ee-row-allday .ee-row-date-group { grid-column: 1 / 6; }
@@ -6719,14 +6720,14 @@
               #ee-plan-fields .ee-schedule-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
               #ee-single-fields .ee-single-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
               #ee-sessions .ee-row-input, #ee-sessions .ee-row-weekday, #ee-sessions .ee-row-note > summary, #ee-sessions .ee-row-note textarea { font-size: 14px; }
-              #ee-sessions .ee-session-row { grid-template-columns: 24px minmax(0, 1fr) minmax(174px, 1.65fr) minmax(196px, 1.8fr) 48px 28px; }
+              #ee-sessions .ee-session-row { grid-template-columns: 24px minmax(0, 1fr) 160px 196px 48px 28px; }
               #ee-sessions .ee-row-title { grid-column: 2; grid-row: 1; }
               #ee-sessions .ee-row-date-group { grid-column: 3; grid-row: 1; }
               #ee-sessions .ee-row-time-group { grid-column: 4; grid-row: 1; }
               #ee-sessions .ee-row-note { grid-column: 5; }
               #ee-sessions .ee-row-note[open] { grid-column: 1 / -1; grid-row: 2; }
               #ee-sessions .ee-row-remove { grid-column: 6; grid-row: 1; }
-              #ee-sessions .ee-session-row.ee-row-allday { grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr) 60px 28px; }
+              #ee-sessions .ee-session-row.ee-row-allday { grid-template-columns: 24px minmax(0, 1fr) 160px 60px 28px; }
               #ee-sessions .ee-session-row.ee-row-allday .ee-row-date-group { grid-column: 3; }
               #ee-sessions .ee-session-row.ee-row-allday .ee-row-note { grid-column: 4; }
               #ee-sessions .ee-session-row.ee-row-allday .ee-row-note[open] { grid-column: 1 / -1; }
@@ -6935,6 +6936,18 @@
         if (saved?.naming?.mode === 'classical' && Number.isInteger(saved.sessionNo)) return `L${saved.naming.startNo + Math.floor((saved.sessionNo - 1) / saved.naming.parts)}`;
         return `row${index}`;
       };
+      // Display the whole editable name, including long saved names, without shrinking its font.
+      const fitRowTitle = input => {
+        if (!input || !input.clientWidth) return;
+        input.style.height = 'auto';
+        input.style.height = `${Math.max(36, input.scrollHeight + 2)}px`;
+      };
+      const fitRowTitles = () => $('ee-sessions').querySelectorAll('[data-field="title"]').forEach(fitRowTitle);
+      const titleResizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+        if (!activeEditor()) { titleResizeObserver.disconnect(); return; }
+        fitRowTitles();
+      }) : null;
+      titleResizeObserver?.observe($('ee-sessions'));
       const updateAutoTitles = () => {
         const classical = $('ee-naming-mode').value !== 'general';
         const restart = $('ee-naming-mode').value === 'classical';
@@ -6960,13 +6973,14 @@
           }
           if (!row.autoTitle) return;
           row.title = courseLessonTitle(courseTitle(), config, row.namingOffset);
-          const input = $('ee-sessions').querySelector(`[data-row="${i}"] input[data-field="title"]`);
+          const input = $('ee-sessions').querySelector(`[data-row="${i}"] [data-field="title"]`);
           if (input && document.activeElement !== input) input.value = row.title;
         });
         const contentLessons = new Set(rows.map((row, i) => contentLessonKey(row, i, config))).size;
         $('ee-list-count').textContent = classical ? `${contentLessons}堂・${rows.length}${restart ? '節' : '場'}` : String(rows.length);
         $('ee-naming-preview').textContent = `命名示例：${courseLessonTitle(courseTitle(), config, 0)} → ${courseLessonTitle(courseTitle(), config, 1)}`;
         } catch (error) { $('ee-naming-preview').textContent = error.message; }
+        fitRowTitles();
       };
       const ensureNamingBasis = async () => {
         if (namingBasisLoaded) return;
@@ -7044,7 +7058,7 @@
         $('ee-sessions').innerHTML = rows.map((r, i) => `
           <div class="ee-session-row ${allDay ? 'ee-row-allday' : ''} rounded-xl border border-slate-200 bg-white" data-row="${i}" ${r.id ? `data-session-id="${escapeHtml(r.id)}"` : ''}>
             <span class="ee-row-number rounded-md bg-blue-100 text-xs font-black text-blue-700" aria-label="第 ${i + 1} 堂">${i + 1}</span>
-            <input type="text" data-field="title" maxlength="200" value="${escapeHtml(r.title || '')}" placeholder="課堂名稱，可直接修改" class="ee-row-title ee-row-input ${inputCls}" aria-label="第 ${i + 1} 堂課堂名稱">
+            <textarea data-field="title" rows="1" maxlength="200" placeholder="課堂名稱，可直接修改" class="ee-row-title ee-row-input ${inputCls}" aria-label="第 ${i + 1} 堂課堂名稱">${escapeHtml(r.title || '')}</textarea>
             <div class="ee-row-date-group"><input type="date" data-field="date" value="${escapeHtml(r.date)}" class="ee-row-date ee-row-input ${inputCls}" aria-label="第 ${i + 1} 堂日期"><span class="ee-row-weekday rounded-md bg-slate-100 px-1 text-slate-500">${weekday(r.date)}</span></div>
             ${allDay ? '' : `<div class="ee-row-time-group"><input type="time" step="300" data-field="startTime" value="${escapeHtml(r.startTime)}" class="ee-row-time ee-row-input ${inputCls}" aria-label="第 ${i + 1} 堂開始時間"><span class="ee-row-dash text-xs text-slate-400" aria-hidden="true">–</span><input type="time" step="300" data-field="endTime" value="${escapeHtml(r.endTime)}" class="ee-row-time ee-row-input ${inputCls}" aria-label="第 ${i + 1} 堂結束時間"></div>`}
             <details class="ee-row-note" data-session-notes ${r.noteOpen ? 'open' : ''}><summary>${r.noteOpen ? '收起' : '備註'}${(r.remarkLoaded ? !!r.remark.trim() : !!r.source?.hasRemark) ? ' · 有' : ''}</summary><textarea data-field="remark" rows="3" maxlength="8000" aria-label="第 ${i + 1} 堂備註" class="rounded-lg border border-slate-300 px-2 py-2 bg-white disabled:bg-slate-50" ${!r.remarkLoaded ? 'disabled' : ''} placeholder="${r.remarkLoading ? '載入中…' : '只屬於這一堂的備註'}">${escapeHtml(r.remark)}</textarea><p data-note-status class="mt-1 text-[11px] text-slate-500">只修改這一堂；留空並儲存可清除該堂備註</p><button type="button" data-retry-remark class="${r.remarkError ? '' : 'hidden'} mt-1 text-xs text-blue-700 underline">重試載入</button></details>
@@ -7107,7 +7121,7 @@
         if (!rowEl || !field) return;
         const row = rows[Number(rowEl.dataset.row)];
         row[field] = e.target.value;
-        if (field === 'title') row.autoTitle = !row.source && !e.target.value.trim();
+        if (field === 'title') { row.autoTitle = !row.source && !e.target.value.trim(); fitRowTitle(e.target); }
         if (field === 'remark') { row.remarkDirty = row.remark !== row.originalRemark; updateRowRemarkUI(row); }
         manuallyEdited = true;
         if (field === 'date') rowEl.querySelector('.ee-row-weekday').textContent = weekday(e.target.value);

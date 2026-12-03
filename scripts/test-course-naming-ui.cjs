@@ -8,7 +8,7 @@ const { setup } = require(path.join(UI_ROOT, 'test-ui.cjs'));
 // Uses existing fully intercepted .invalid harness; requires its local vendor files.
 // Run: node scripts/test-course-naming-ui.cjs (or set WHITECLUB_UI_HARNESS).
 const DAY = '2026-11-23';
-const titles = p => p.locator('#ee-sessions input[data-field="title"]').evaluateAll(es => es.map(e => e.value));
+const titles = p => p.locator('#ee-sessions [data-field="title"]').evaluateAll(es => es.map(e => e.value));
 const input = (p,i,f) => p.locator(`#ee-sessions [data-row="${i}"] [data-field="${f}"]`);
 const records = p => p.evaluate(() => readIlabTestEvents());
 async function cancel(p) { await p.locator('#event-editor-form').getByRole('button',{name:'取消',exact:true}).click(); }
