@@ -136,15 +136,17 @@
     .event-type-picker input:checked + .event-type-label { border-color: var(--type-color); background: var(--type-color); color: var(--type-text, white); }
     .event-type-picker input:focus-visible + .event-type-label { outline: 2px solid #2563eb; outline-offset: 2px; }
     .event-type-picker input:disabled + .event-type-label { opacity: .6; cursor: wait; }
-    .calendar-type-filter { padding: 8px 12px; border-bottom: 1px solid #e2e8f0; }
-    .calendar-type-filter-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 800; color: #475569; }
+    .calendar-type-filter { display: flex; align-items: center; gap: 10px; flex: 1 1 650px; min-width: 0; }
+    .calendar-type-filter-heading { display: flex; flex-direction: column; gap: 2px; flex: 0 0 auto; font-size: 12px; font-weight: 800; color: #475569; }
     .calendar-type-filter-heading span { font-size: 11px; font-weight: 500; color: #64748b; }
-    .calendar-type-filter-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .calendar-type-filter-tabs { display: flex; flex-wrap: wrap; flex: 1; min-width: 0; gap: 6px; }
     .calendar-type-tab { flex: 1 1 80px; min-width: 0; max-width: 170px; min-height: 36px; padding: 6px 10px; border: 2px solid #e2e8f0; border-radius: 10px; background: white; color: #475569; font-size: 14px; font-weight: 800; line-height: 18px; cursor: pointer; overflow-wrap: anywhere; }
     .calendar-type-tab[aria-pressed="true"] { background: var(--type-color, #0f172a); border-color: var(--type-color, #0f172a); color: var(--type-text, white); }
     .calendar-type-tab:hover { border-color: var(--type-color, #64748b); }
     .calendar-type-tab:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
     @media (max-width: 639px) {
+      .calendar-type-filter { display: block; flex-basis: 100%; }
+      .calendar-type-filter-heading { flex-direction: row; gap: 8px; margin-bottom: 6px; }
       .calendar-type-tab { flex-basis: 70px; font-size: 12px; line-height: 16px; }
       .event-type-picker .event-type-label { font-size: 12px; line-height: 16px; min-height: 48px; }
     }
@@ -167,11 +169,6 @@
 
   <!-- 頂部主導航列 -->
   <header class="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-xs shrink-0">
-    <!-- 類型篩選置於列表／7日／月曆切換上方；只篩選畫面，不修改活動 -->
-    <section id="calendar-type-filter" class="calendar-type-filter" aria-label="活動類型篩選">
-      <div class="calendar-type-filter-heading">類型 <span>可多選 · 只顯示所選類型</span></div>
-      <div id="calendar-type-filter-tabs" class="calendar-type-filter-tabs" role="group" aria-label="可多選活動類型"></div>
-    </section>
     <div class="w-full px-2.5 sm:px-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 py-1.5 sm:py-0 sm:h-14">
       
       <!-- 左側：LOGO 與 標題 -->
@@ -291,8 +288,14 @@
       </div>
     </div>
 
-    <!-- 正式 Feed 模式的刷新／需處理狀態；類型圖例已移除，iLab 隱藏整行 -->
-    <div id="type-legend-bar" class="hidden bg-white border-b border-slate-200 px-3 sm:px-4 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px] font-bold shrink-0"></div>
+    <!-- 日期下方資訊列：左側類型篩選，右側需處理／同步；狀態重繪不清掉篩選 -->
+    <div id="calendar-filter-status-bar" class="bg-white border-b border-slate-200 px-3 sm:px-4 py-2 flex flex-wrap items-center gap-2 shrink-0">
+      <section id="calendar-type-filter" class="calendar-type-filter" aria-label="活動類型篩選">
+        <div class="calendar-type-filter-heading">類型 <span>可多選</span></div>
+        <div id="calendar-type-filter-tabs" class="calendar-type-filter-tabs" role="group" aria-label="可多選活動類型"></div>
+      </section>
+      <div id="type-legend-bar" class="hidden ml-auto flex items-center gap-1.5 text-[11px] font-bold shrink-0"></div>
+    </div>
 
     <!-- 視圖 0: 列表（手機預設） -->
     <div id="agenda-view-container" class="hidden flex-1 overflow-y-auto smooth-scroll-touch bg-slate-50 min-h-0">
@@ -4117,6 +4120,7 @@
 
       const isCalendarView = (activeMainView === '7day' || activeMainView === 'month' || activeMainView === 'agenda');
       if (subHeader) subHeader.classList.toggle('hidden', !isCalendarView);
+      document.getElementById('calendar-filter-status-bar')?.classList.toggle('hidden', !isCalendarView);
       document.getElementById('calendar-type-filter')?.classList.toggle('hidden', !isCalendarView);
       renderCalendarTypeFilters();
       document.getElementById('type-legend-bar')?.classList.toggle('hidden', !isCalendarView || ILAB_TEST_MODE || !FEED_MODE);
@@ -5960,7 +5964,9 @@
     }
 
     function isUntypedEvent(ev) {
-      return getTypeStyle(ev).key === EVENT_TYPES[EVENT_TYPES.length - 1].key;
+      // Other 現在是有效的 Titanic 分類；只有缺失／未知類型才需要分類提醒。
+      const key = ev?.type === 'Reservation' ? 'Visit' : ev?.type;
+      return !EVENT_TYPES.some(type => type.key === key);
     }
 
     // 活動所在場地（key 清單）。舊版資料只有 floor：1/F → 兩間 1/F 房，其餘 → 預設場地。
@@ -6296,7 +6302,7 @@
       // 手機：同步狀態放最前，確保一眼看到；電腦：放最右。
       bar.innerHTML = `
         <div class="order-first sm:order-last sm:ml-auto flex items-center gap-1.5 shrink-0">
-          ${attention ? `<button type="button" id="btn-feed-attention" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-800 shrink-0 cursor-pointer hover:bg-amber-100" title="未揀顏色或未填樓層的活動">⚠️ 需處理 ${attention}</button>` : ''}
+          ${attention ? `<button type="button" id="btn-feed-attention" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-800 shrink-0 cursor-pointer hover:bg-amber-100" title="類型未確認或未指明房間的活動">⚠️ 需處理 ${attention}</button>` : ''}
           <button type="button" id="btn-feed-refresh" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border shrink-0 cursor-pointer ${stateCls}" title="${escapeHtml(feedLastError ? `錯誤：${feedLastError}。按此重試` : '按此立即更新')}">
             <span class="w-2 h-2 rounded-full ${dotCls}"></span>${escapeHtml(label)}
           </button>
@@ -6471,7 +6477,7 @@
       const holiday = HK_HOLIDAYS[ev.date];
       const isSeries = !!ev.seriesId && seriesSessions(ev.seriesId).length > 1;
       const warn = [];
-      if (isUntypedEvent(ev)) warn.push('Titanic（待確認類型） → 可按「編輯」確認類型');
+      if (isUntypedEvent(ev)) warn.push('類型未確認 → 可按「編輯」確認類型');
       if (ev.venueUnclear) warn.push('只寫了 1/F，未指明房間 → 按「編輯」揀 1S 細房或 1B 大房');
       openFeedModal('modal-event-details', `
         <div class="flex items-start justify-between gap-3">
@@ -7337,7 +7343,7 @@
     function openAttentionModal() {
       const items = getAttentionEvents();
       const rows = items.map((ev, index) => {
-        const issues = [isUntypedEvent(ev) ? 'Titanic（待確認類型）' : '', ev.venueUnclear ? '未指明 1/F 房間' : ''].filter(Boolean).join('、');
+        const issues = [isUntypedEvent(ev) ? '類型未確認' : '', ev.venueUnclear ? '未指明 1/F 房間' : ''].filter(Boolean).join('、');
         return `<form class="attention-type-form rounded-xl border border-slate-200 p-3 space-y-2" data-attention-id="${escapeHtml(ev.sourceId || ev.id)}">
           <div class="text-[11px] font-bold text-slate-500">${escapeHtml(ev.date)} ${escapeHtml(formatEventTime(ev))}</div>
           <div class="font-extrabold text-slate-900 break-words">${escapeHtml(ev.title)}</div>
@@ -7399,7 +7405,7 @@
             renderCurrentView();
             if (!isUntypedEvent(updated) && !updated.venueUnclear) form.remove();
             else {
-              form.querySelector('[data-type-issues]').textContent = updated.venueUnclear ? '分類已儲存；仍需指明 1/F 房間，可按「編輯其他資料」' : '已儲存為 Titanic，仍保留在需處理清單供確認類型';
+              form.querySelector('[data-type-issues]').textContent = updated.venueUnclear ? '分類已儲存；仍需指明 1/F 房間，可按「編輯其他資料」' : '分類已儲存；仍未取得有效類型，請重新整理日曆確認';
             }
             updateCount();
             showToast(`已更新分類為「${getTypeStyle(updated).label}」`);

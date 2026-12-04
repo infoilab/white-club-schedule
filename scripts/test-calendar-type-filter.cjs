@@ -79,11 +79,14 @@ const ids = () => plain(run('getVisibleCalendarEvents().map(ev => ev.id)'));
 const walk = element => [element, ...element.children.flatMap(walk)];
 const setView = view => run(`activeMainView = ${JSON.stringify(view)}; renderCurrentView();`);
 const matchCount = (text, regex) => [...text.matchAll(regex)].length;
-assert.ok(html.indexOf('id="calendar-type-filter"') < html.indexOf('id="view-mode-agenda"'));
+assert.ok(html.indexOf('id="calendar-type-filter"') > html.indexOf('id="sub-header-bar"'));
+assert.ok(html.indexOf('id="calendar-type-filter"') < html.indexOf('id="agenda-view-container"'));
+assert.ok(html.indexOf('id="calendar-filter-status-bar"') < html.indexOf('id="calendar-type-filter"'));
+assert.ok(!html.split('<header').at(-1).split('</header>')[0].includes('id="calendar-type-filter"'));
 assert.equal(tabs().length, 7); assert.equal(tab('all')['aria-pressed'], 'true');
 assert.equal(tab('Other').textContent, 'Titanic');
 assert.ok(!get('calendar-type-filter-tabs').innerHTML.includes('未分類'));
-pass('seven accessible buttons sit above view controls; default all and Titanic labels');
+pass('seven accessible buttons sit in the date/status strip, not the header; default All and Titanic labels');
 const titanic = plain(run('getTypeStyle({type:"Other"})'));
 assert.equal(titanic.key, 'Other'); assert.equal(titanic.hex, '#FACC15'); assert.equal(titanic.badgeText, '#422006');
 assert.equal(titanic.surface, '#FEF9C3'); assert.equal(titanic.text, '#713F12');
@@ -123,21 +126,69 @@ assert.ok(get('agenda-list').innerHTML.includes('沒有符合篩選的活動'));
 run('searchQuery = ""; currentStartDate = parseYMD("2026-12-04"); applyFeedPayload(__payload); renderCurrentView();');
 assert.equal(tab('Visit')['aria-pressed'], 'true'); assert.equal(tab('Other')['aria-pressed'], 'true');
 pass('search combines with types, no-match feedback is clear, dates/feed reload retain selection');
+const selectedTabBeforeStatusRefresh = tab('Other');
+run('renderLegendBar();');
+assert.equal(tab('Other'), selectedTabBeforeStatusRefresh);
+assert.equal(tab('Other')['aria-pressed'], 'true');
+assert.equal(tab('Visit')['aria-pressed'], 'true');
+pass('refreshing the status child does not replace or clear adjacent filter tabs');
 setView('roster');
 assert.equal(get('calendar-type-filter').classList.contains('hidden'), true);
+assert.equal(get('calendar-filter-status-bar').classList.contains('hidden'), true);
 setView('7day');
 assert.equal(get('calendar-type-filter').classList.contains('hidden'), false);
+assert.equal(get('calendar-filter-status-bar').classList.contains('hidden'), false);
 assert.equal(tab('Other')['aria-pressed'], 'true');
 tab('Visit').click(); tab('Other').click();
 assert.equal(tab('all')['aria-pressed'], 'true'); assert.equal(ids().length, run('getAllEvents().length'));
 tab('Course').click(); tab('all').click();
 assert.equal(tab('all')['aria-pressed'], 'true'); assert.equal(ids().length, run('getAllEvents().length'));
 pass('roster is excluded; returning retains state; toggle off last or click All resets');
+assert.equal(run('isUntypedEvent({type:"Other"})'), false);
+assert.equal(run('isUntypedEvent({type:"Reservation"})'), false);
+assert.equal(run('isUntypedEvent({type:"Event"})'), false);
+assert.equal(run('isUntypedEvent({type:"unrecognized"})'), true);
+assert.equal(run('isUntypedEvent({})'), true);
+assert.equal(run('getAttentionEvents().length'), 0);
+run('openAttentionModal(); renderLegendBar();');
+assert.ok(get('modal-feed-attention').innerHTML.includes('需處理的活動（0）'));
+assert.ok(!get('type-legend-bar').innerHTML.includes('id="btn-feed-attention"'));
+assert.ok(!html.includes('Titanic（待確認類型）'));
+pass('classified Titanic events have no pending warning, modal row, or pending badge');
+const makeAttention = (id, type, venueUnclear = false) => ({ ...fixture[5], id, title: id,
+  date: '2099-01-01', endDate: '2099-01-01', type, venueUnclear });
+const attentionFixture = [
+  makeAttention('classified-titanic', 'Other'), makeAttention('classified-course', 'Course'),
+  makeAttention('titanic-room', 'Other', true), makeAttention('event-room', 'Event', true),
+  makeAttention('unknown-type', 'Unknown'), makeAttention('missing-type', undefined),
+  { ...makeAttention('multiday-room', 'Other', true), endDate: '2099-01-03' },
+  { ...makeAttention('past-room', 'Other', true), date: '2000-01-01', endDate: '2000-01-01' }
+];
+context.__attentionPayload = { types: plain(feedTypes), events: attentionFixture };
+run('applyFeedPayload(__attentionPayload); renderLegendBar(); openAttentionModal();');
+assert.deepEqual(plain(run('getAttentionEvents().map(ev => ev.id)')).sort(),
+  ['titanic-room', 'event-room', 'unknown-type', 'missing-type', 'multiday-room'].sort());
+assert.ok(get('type-legend-bar').innerHTML.includes('需處理 5'));
+assert.ok(get('modal-feed-attention').innerHTML.includes('需處理的活動（5）'));
+assert.ok(!get('modal-feed-attention').innerHTML.includes('data-attention-id="classified-titanic"'));
+assert.ok(get('modal-feed-attention').innerHTML.includes('未指明 1/F 房間'));
+pass('missing/unknown types and genuine venue problems remain; past events and daily clones are excluded');
+context.__attentionPayload = { types: plain(feedTypes), events: [makeAttention('confirmed-source', undefined)] };
+run('applyFeedPayload(__attentionPayload); renderLegendBar(); openAttentionModal();');
+assert.equal(run('getAttentionEvents().length'), 1);
+context.__attentionPayload.events[0].type = 'Other';
+context.__attentionPayload.events[0].updated = 'v2';
+run('applyFeedPayload(__attentionPayload); renderLegendBar(); openAttentionModal();');
+assert.equal(run('getAttentionEvents().length'), 0);
+assert.ok(get('modal-feed-attention').innerHTML.includes('需處理的活動（0）'));
+assert.ok(!get('type-legend-bar').innerHTML.includes('id="btn-feed-attention"'));
+run('applyFeedPayload(__payload); renderCurrentView();');
+pass('a confirmed Titanic classification clears the pending count and stays cleared after Feed refresh');
 assert.equal(JSON.stringify(plain(run('getAllEvents()'))), baseline);
 assert.equal(requests.length, 0); assert.equal(storageWrites.length, 0);
 assert.equal(run('CALENDAR_FEED_URL'), 'https://script.google.com/macros/s/AKfycbz71B1TpoHOZXEqw55g_cL9pwiBi68fi4cUpl1jR_gUwV37pp1-8iG8FDzmbpq8B7Sm/exec');
 assert.equal(run('ILAB_TEST_MODE'), false);
-assert.equal(run('isUntypedEvent({type:"Other"})'), true);
+assert.equal(run('isUntypedEvent({type:"Other"})'), false);
 assert.equal(run('getTypeStyle({type:"unrecognized"}).key'), 'Other');
 pass('no event mutation, storage write, live requests or sync changes; Other compatibility remains');
 console.log(`\n${checks} offline calendar-type-filter checks passed. No real service contacted.`);
