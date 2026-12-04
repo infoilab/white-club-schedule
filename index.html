@@ -133,10 +133,19 @@
       font-size: 14px; font-weight: 800; line-height: 18px; overflow-wrap: anywhere;
       border: 2px solid #e2e8f0; border-radius: 12px; background: white; color: #475569;
     }
-    .event-type-picker input:checked + .event-type-label { border-color: var(--type-color); background: var(--type-color); color: white; }
+    .event-type-picker input:checked + .event-type-label { border-color: var(--type-color); background: var(--type-color); color: var(--type-text, white); }
     .event-type-picker input:focus-visible + .event-type-label { outline: 2px solid #2563eb; outline-offset: 2px; }
     .event-type-picker input:disabled + .event-type-label { opacity: .6; cursor: wait; }
+    .calendar-type-filter { padding: 8px 12px; border-bottom: 1px solid #e2e8f0; }
+    .calendar-type-filter-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 800; color: #475569; }
+    .calendar-type-filter-heading span { font-size: 11px; font-weight: 500; color: #64748b; }
+    .calendar-type-filter-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .calendar-type-tab { flex: 1 1 80px; min-width: 0; max-width: 170px; min-height: 36px; padding: 6px 10px; border: 2px solid #e2e8f0; border-radius: 10px; background: white; color: #475569; font-size: 14px; font-weight: 800; line-height: 18px; cursor: pointer; overflow-wrap: anywhere; }
+    .calendar-type-tab[aria-pressed="true"] { background: var(--type-color, #0f172a); border-color: var(--type-color, #0f172a); color: var(--type-text, white); }
+    .calendar-type-tab:hover { border-color: var(--type-color, #64748b); }
+    .calendar-type-tab:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
     @media (max-width: 639px) {
+      .calendar-type-tab { flex-basis: 70px; font-size: 12px; line-height: 16px; }
       .event-type-picker .event-type-label { font-size: 12px; line-height: 16px; min-height: 48px; }
     }
 
@@ -158,6 +167,11 @@
 
   <!-- 頂部主導航列 -->
   <header class="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-xs shrink-0">
+    <!-- 類型篩選置於列表／7日／月曆切換上方；只篩選畫面，不修改活動 -->
+    <section id="calendar-type-filter" class="calendar-type-filter" aria-label="活動類型篩選">
+      <div class="calendar-type-filter-heading">類型 <span>可多選 · 只顯示所選類型</span></div>
+      <div id="calendar-type-filter-tabs" class="calendar-type-filter-tabs" role="group" aria-label="可多選活動類型"></div>
+    </section>
     <div class="w-full px-2.5 sm:px-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 py-1.5 sm:py-0 sm:h-14">
       
       <!-- 左側：LOGO 與 標題 -->
@@ -1244,15 +1258,20 @@
     const CALENDAR_FEED_URL = 'https://script.google.com/macros/s/AKfycbz71B1TpoHOZXEqw55g_cL9pwiBi68fi4cUpl1jR_gUwV37pp1-8iG8FDzmbpq8B7Sm/exec';
     const FEED_POLL_MS = 30000;       // 每 30 秒自動讀取最新日曆（畫面開住時）
     const FEED_STALE_MS = 5 * 60000;  // 超過 5 分鐘未成功更新 → 狀態轉紅色
-    // 後備類型表。正式的類型 / 顏色由 Apps Script 的 CONFIG.TYPES 提供，改顏色請改那邊。
+    // 保留 Other 資料橋鍵，Titanic 僅覆寫本網站名稱／色彩，不改 Google 顏色或正式資料。
+    function displayEventType(type) {
+      return type.key === 'Other' ? { ...type, label: 'Titanic', hex: '#FACC15' } : type;
+    }
+    const selectedCalendarTypes = new Set(); // 空集合＝全部；只屬於目前畫面的篩選狀態。
+    // 後備類型表；Feed 載入後亦套用同一 displayEventType 規則。
     let EVENT_TYPES = [
       { key: 'Event', label: '活動', hex: '#D2584F' },
       { key: 'Course', label: '課程', hex: '#B07D00' },
       { key: 'Visit', label: '參觀／Booking', hex: '#5C6BC0' },
       { key: 'Notice', label: '通知', hex: '#616161' },
       { key: 'Misc', label: '其他', hex: '#2E7D5B' },
-      { key: 'Other', label: '未分類', hex: '#94A3B8' }
-    ];
+      { key: 'Other', label: 'Titanic', hex: '#FACC15' }
+    ].map(displayEventType);
     // 後備場地表。正式的場地 / 寫法由 Apps Script 的 CONFIG.VENUES 提供，改場地請改那邊。
     let VENUES = [
       { key: '1S', code: '1S', label: '1/F 細房（Mirror Room）' },
@@ -3459,13 +3478,11 @@
       const timeColWidth = 'w-16 min-w-[64px]';
 
       const weekYmds = days.map(formatDateYMD);
-      const weekEvents = getAllEvents().filter(e => weekYmds.includes(e.date)
-        && (!searchQuery || String(e.title || '').toLowerCase().includes(searchQuery)));
+      const weekEvents = getVisibleCalendarEvents().filter(e => weekYmds.includes(e.date));
       const timelineRange = getTimelineHours(weekEvents);
       const presentation = buildTimelinePresentation(weekEvents, weekYmds, timelineRange);
       currentTimelinePresentation = presentation;
-      const allDayEvents = getAllEvents().filter(e => e.allDay && weekYmds.includes(e.date)
-        && (!searchQuery || String(e.title || '').toLowerCase().includes(searchQuery)));
+      const allDayEvents = weekEvents.filter(e => e.allDay);
       const weekHasAllDay = allDayEvents.length > 0;
 
       const headerWrapper = document.createElement('div');
@@ -3528,13 +3545,13 @@
             cell.style.minWidth = `${width}px`;
             cell.style.flex = `0 0 ${width}px`;
             allDayEvents.filter(e => e.date === ymd && eventInVenue(e, venue.key)).forEach(ev => {
-              const color = getTypeStyle(ev).hex;
+              const style = getTypeStyle(ev);
               const chip = document.createElement('button');
               chip.type = 'button';
               chip.className = 'timeline-allday-chip block w-full text-left rounded-md px-1.5 py-0.5 text-[11px] font-bold border cursor-pointer';
-              chip.style.backgroundColor = `${color}14`;
-              chip.style.borderColor = `${color}80`;
-              chip.style.color = color;
+              chip.style.backgroundColor = style.surface;
+              chip.style.borderColor = style.border;
+              chip.style.color = style.text;
               chip.title = ev.title;
               chip.textContent = `全日 · ${ev.title}`;
               chip.onclick = () => openSeriesEditModal(ev);
@@ -3593,8 +3610,8 @@
       const style = getTypeStyle(ev);
       const card = document.createElement('div');
       card.className = 'event-card timeline-event-card';
-      card.style.backgroundColor = `${style.hex}14`;
-      card.style.borderColor = `${style.hex}80`;
+      card.style.backgroundColor = style.surface;
+      card.style.borderColor = style.border;
       card.style.borderLeftColor = style.hex;
       card.dataset.evId = ev.id;
       card.tabIndex = 0;
@@ -3609,10 +3626,11 @@
       const time = document.createElement('span');
       time.className = 'timeline-event-time';
       time.style.backgroundColor = style.hex;
+      time.style.color = style.badgeText;
       time.textContent = formatEventTime(ev);
       const type = document.createElement('span');
       type.className = 'timeline-event-type';
-      type.style.color = style.hex;
+      type.style.color = style.text;
       type.textContent = style.label + (ev.seriesIndex ? ` · 第 ${ev.seriesIndex} 堂` : '');
       meta.append(time, type);
       const title = document.createElement('h4');
@@ -3772,17 +3790,13 @@
         monthGrid.appendChild(cell);
       }
 
+      const allEventsList = getVisibleCalendarEvents();
       for (let day = 1; day <= totalDays; day++) {
         const currentDateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
         const isToday = currentDateStr === formatDateYMD(new Date());
         const holidayName = HK_HOLIDAYS[currentDateStr] || null;
 
-        const allEventsList = getAllEvents();
-        const dayEvents = allEventsList.filter(e => {
-          if (e.date !== currentDateStr) return false;
-          if (searchQuery && !String(e.title || '').toLowerCase().includes(searchQuery)) return false;
-          return true;
-        });
+        const dayEvents = allEventsList.filter(e => e.date === currentDateStr);
 
         const cell = document.createElement('div');
         cell.className = `month-cell bg-white p-2 flex flex-col justify-between min-h-[110px] transition hover:bg-slate-50 cursor-pointer ${holidayName ? 'bg-rose-50/40' : ''} ${isToday ? 'ring-2 ring-rose-500 ring-inset bg-rose-50/20' : ''}`;
@@ -3790,9 +3804,9 @@
 
         let eventsHtml = '';
         dayEvents.forEach(ev => {
-          const color = getTypeStyle(ev).hex;
+          const style = getTypeStyle(ev);
           eventsHtml += `
-            <div class="month-event-item px-1.5 py-0.5 rounded text-[11px] font-bold truncate border flex items-center justify-between gap-1 mb-1 shadow-2xs hover:scale-[1.01] transition cursor-pointer" style="background-color: ${color}15; border-color: ${color}40; color: ${color}" data-ev-id="${escapeHtml(ev.id)}">
+            <div class="month-event-item px-1.5 py-0.5 rounded text-[11px] font-bold truncate border flex items-center justify-between gap-1 mb-1 shadow-2xs hover:scale-[1.01] transition cursor-pointer" style="background-color: ${style.surface}; border-color: ${style.border}; color: ${style.text}" data-ev-id="${escapeHtml(ev.id)}">
               <span class="truncate">${escapeHtml(ev.allDay ? '全日' : ev.startTime)} ${escapeHtml(ev.title)}</span>
               <span class="text-[9px] font-black px-1 rounded shrink-0 ${venueBadgeClass(ev)}">${escapeHtml(venueLabel(ev))}</span>
             </div>
@@ -4103,6 +4117,8 @@
 
       const isCalendarView = (activeMainView === '7day' || activeMainView === 'month' || activeMainView === 'agenda');
       if (subHeader) subHeader.classList.toggle('hidden', !isCalendarView);
+      document.getElementById('calendar-type-filter')?.classList.toggle('hidden', !isCalendarView);
+      renderCalendarTypeFilters();
       document.getElementById('type-legend-bar')?.classList.toggle('hidden', !isCalendarView || ILAB_TEST_MODE || !FEED_MODE);
       if (googleBtn) googleBtn.classList.add('hidden');
       // 資料橋模式下活動只在 Google 日曆新增，AI 匯入暫時隱藏。
@@ -5906,7 +5922,41 @@
     function getTypeStyle(ev) {
       const key = ev?.type === 'Reservation' ? 'Visit' : ev?.type;
       const found = EVENT_TYPES.find(t => t.key === key) || EVENT_TYPES[EVENT_TYPES.length - 1];
-      return { key: found.key, label: found.label, hex: safeHexColor(found.hex, '#616161') };
+      const type = displayEventType(found);
+      const hex = safeHexColor(type.hex, '#616161');
+      const titanic = type.key === 'Other';
+      return { key: type.key, label: type.label, hex,
+        text: titanic ? '#713F12' : hex, badgeText: titanic ? '#422006' : '#FFFFFF',
+        surface: titanic ? '#FEF9C3' : `${hex}14`, border: titanic ? hex : `${hex}80` };
+    }
+
+    function getVisibleCalendarEvents() {
+      return getAllEvents().filter(ev => (!selectedCalendarTypes.size || selectedCalendarTypes.has(getTypeStyle(ev).key))
+        && (!searchQuery || String(ev.title || '').toLowerCase().includes(searchQuery)));
+    }
+
+    function toggleCalendarType(key) {
+      if (key === 'all') selectedCalendarTypes.clear();
+      else if (EVENT_TYPES.some(type => type.key === key)) {
+        if (selectedCalendarTypes.has(key)) selectedCalendarTypes.delete(key);
+        else selectedCalendarTypes.add(key);
+      } else return;
+      renderCurrentView();
+    }
+
+    function renderCalendarTypeFilters() {
+      const tabs = document.getElementById('calendar-type-filter-tabs');
+      if (!tabs) return;
+      const focusedKey = document.activeElement?.dataset?.calendarType;
+      const types = [{ key: 'all', label: '全部', hex: '#0F172A' }, ...EVENT_TYPES];
+      tabs.innerHTML = types.map(type => {
+        const pressed = type.key === 'all' ? !selectedCalendarTypes.size : selectedCalendarTypes.has(type.key);
+        const style = type.key === 'all' ? { hex: '#0F172A', badgeText: '#FFFFFF' } : getTypeStyle({ type: type.key });
+        return `<button type="button" class="calendar-type-tab" data-calendar-type="${escapeHtml(type.key)}" aria-pressed="${pressed}" style="--type-color:${style.hex};--type-text:${style.badgeText}">${escapeHtml(type.label)}</button>`;
+      }).join('');
+      const buttons = [...tabs.querySelectorAll('[data-calendar-type]')];
+      buttons.forEach(button => button.addEventListener('click', () => toggleCalendarType(button.dataset.calendarType)));
+      if (focusedKey) buttons.find(button => button.dataset.calendarType === focusedKey)?.focus({ preventScroll: true });
     }
 
     function isUntypedEvent(ev) {
@@ -6000,7 +6050,7 @@
       payload = publicFeedPayload(payload);
       feedBridgeCapabilities = formalObject(payload.capabilities) ? { ...payload.capabilities } : {};
       if (Array.isArray(payload.types) && payload.types.length) {
-        const types = payload.types.filter(t => t && t.key && t.label).map(t => ({ key: String(t.key), label: String(t.label), hex: safeHexColor(t.hex, '#616161') }));
+        const types = payload.types.filter(t => t && t.key && t.label).map(t => displayEventType({ key: String(t.key), label: String(t.label), hex: safeHexColor(t.hex, '#616161') }));
         if (types.length) EVENT_TYPES = types;
       }
       if (Array.isArray(payload.venues) && payload.venues.length) {
@@ -6421,12 +6471,12 @@
       const holiday = HK_HOLIDAYS[ev.date];
       const isSeries = !!ev.seriesId && seriesSessions(ev.seriesId).length > 1;
       const warn = [];
-      if (isUntypedEvent(ev)) warn.push('未分類 → 按「編輯」揀類型，或在 Google 日曆揀顏色（火鶴紅＝活動、香蕉黃＝課程、薰衣草紫＝參觀／Booking）');
+      if (isUntypedEvent(ev)) warn.push('Titanic（待確認類型） → 可按「編輯」確認類型');
       if (ev.venueUnclear) warn.push('只寫了 1/F，未指明房間 → 按「編輯」揀 1S 細房或 1B 大房');
       openFeedModal('modal-event-details', `
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-black text-white" style="background:${t.hex}">${escapeHtml(t.label)}${ev.seriesIndex ? ` · 第 ${ev.seriesIndex} / ${ev.seriesTotal} 堂` : ''}</span>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-black text-white" style="background:${t.hex};color:${t.badgeText}">${escapeHtml(t.label)}${ev.seriesIndex ? ` · 第 ${ev.seriesIndex} / ${ev.seriesTotal} 堂` : ''}</span>
             ${ev.typeGuessed ? '<span class="ml-1 text-[11px] text-slate-400 font-bold">類型由標題判斷</span>' : ''}
             <h3 class="mt-2 text-lg font-black text-slate-900 leading-snug break-words">${escapeHtml(ev.title)}</h3>
           </div>
@@ -6750,7 +6800,7 @@
           </label>
           <div><span class="text-xs font-bold text-slate-600">類型</span>
             <div class="mt-1 grid grid-cols-6 gap-1 event-type-picker" role="radiogroup" aria-label="活動類型">
-              ${EVENT_TYPES.map(type => `<label class="cursor-pointer min-w-0"><input type="radio" name="ee-type" value="${escapeHtml(type.key)}" class="sr-only" ${type.key === selectedType ? 'checked' : ''}><span class="event-type-label" style="--type-color:${escapeHtml(type.hex)}">${escapeHtml(type.label)}</span></label>`).join('')}
+              ${EVENT_TYPES.map(type => `<label class="cursor-pointer min-w-0"><input type="radio" name="ee-type" value="${escapeHtml(type.key)}" class="sr-only" ${type.key === selectedType ? 'checked' : ''}><span class="event-type-label" style="--type-color:${escapeHtml(type.hex)};--type-text:${getTypeStyle({ type: type.key }).badgeText}">${escapeHtml(type.label)}</span></label>`).join('')}
             </div>
           </div>
           <div><span class="text-xs font-bold text-slate-600">場地（可多選）</span>
@@ -7287,13 +7337,13 @@
     function openAttentionModal() {
       const items = getAttentionEvents();
       const rows = items.map((ev, index) => {
-        const issues = [isUntypedEvent(ev) ? '未分類' : '', ev.venueUnclear ? '未指明 1/F 房間' : ''].filter(Boolean).join('、');
+        const issues = [isUntypedEvent(ev) ? 'Titanic（待確認類型）' : '', ev.venueUnclear ? '未指明 1/F 房間' : ''].filter(Boolean).join('、');
         return `<form class="attention-type-form rounded-xl border border-slate-200 p-3 space-y-2" data-attention-id="${escapeHtml(ev.sourceId || ev.id)}">
           <div class="text-[11px] font-bold text-slate-500">${escapeHtml(ev.date)} ${escapeHtml(formatEventTime(ev))}</div>
           <div class="font-extrabold text-slate-900 break-words">${escapeHtml(ev.title)}</div>
           <div data-type-issues class="text-xs font-bold text-amber-700">${escapeHtml(issues)}</div>
           <fieldset class="event-type-picker" aria-label="${escapeHtml(ev.title)}的分類">
-            ${EVENT_TYPES.map(type => `<label><input type="radio" class="sr-only" name="attention-type-${index}" value="${escapeHtml(type.key)}" ${getTypeStyle(ev).key === type.key ? 'checked' : ''}><span class="event-type-label" style="--type-color:${escapeHtml(type.hex)}">${escapeHtml(type.label)}</span></label>`).join('')}
+            ${EVENT_TYPES.map(type => `<label><input type="radio" class="sr-only" name="attention-type-${index}" value="${escapeHtml(type.key)}" ${getTypeStyle(ev).key === type.key ? 'checked' : ''}><span class="event-type-label" style="--type-color:${escapeHtml(type.hex)};--type-text:${getTypeStyle({ type: type.key }).badgeText}">${escapeHtml(type.label)}</span></label>`).join('')}
           </fieldset>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <button type="button" data-edit-attention class="text-xs font-bold text-slate-600 underline underline-offset-2">編輯其他資料</button>
@@ -7349,7 +7399,7 @@
             renderCurrentView();
             if (!isUntypedEvent(updated) && !updated.venueUnclear) form.remove();
             else {
-              form.querySelector('[data-type-issues]').textContent = updated.venueUnclear ? '分類已儲存；仍需指明 1/F 房間，可按「編輯其他資料」' : '已儲存為未分類，仍保留在需處理清單';
+              form.querySelector('[data-type-issues]').textContent = updated.venueUnclear ? '分類已儲存；仍需指明 1/F 房間，可按「編輯其他資料」' : '已儲存為 Titanic，仍保留在需處理清單供確認類型';
             }
             updateCount();
             showToast(`已更新分類為「${getTypeStyle(updated).label}」`);
@@ -7380,8 +7430,7 @@
       const rangeEl = document.getElementById('current-range-display');
       if (rangeEl) rangeEl.textContent = `${startYmd} 至 ${endYmd}`;
       const todayYmd = formatDateYMD(new Date());
-      const events = getAllEvents().filter(ev => ev.date >= startYmd && ev.date <= endYmd
-        && (!searchQuery || String(ev.title || '').toLowerCase().includes(searchQuery)));
+      const events = getVisibleCalendarEvents().filter(ev => ev.date >= startYmd && ev.date <= endYmd);
 
       let html = '';
       for (let i = 0; i < days; i++) {
@@ -7400,12 +7449,12 @@
           <div class="space-y-2 mt-1">
             ${dayEvents.length ? dayEvents.map(ev => {
               const t = getTypeStyle(ev);
-              return `<button type="button" class="agenda-item w-full text-left flex gap-3 rounded-xl bg-white border border-slate-200 p-3 shadow-2xs hover:border-slate-300" style="border-left:4px solid ${t.hex}" data-ev-id="${escapeHtml(ev.id)}">
+              return `<button type="button" class="agenda-item w-full text-left flex gap-3 rounded-xl bg-white border border-slate-200 p-3 shadow-2xs hover:border-slate-300" style="border-left:4px solid ${t.hex};${t.key === 'Other' ? `background:${t.surface};border-color:${t.border}` : ''}" data-ev-id="${escapeHtml(ev.id)}">
                 <div class="w-14 shrink-0 text-xs font-black text-slate-700 leading-tight">${ev.allDay ? '全日' : `${escapeHtml(ev.startTime)}<br><span class="text-slate-400 font-bold">${escapeHtml(ev.endTime)}</span>`}</div>
                 <div class="min-w-0 flex-1">
                   <div class="font-extrabold text-slate-900 text-sm leading-snug break-words">${escapeHtml(ev.title)}</div>
                   <div class="mt-1 flex flex-wrap gap-1 text-[10px] font-black">
-                    <span class="px-1.5 py-0.5 rounded text-white" style="background:${t.hex}">${escapeHtml(t.label)}${ev.seriesIndex ? ` · 第 ${ev.seriesIndex} 堂` : ''}</span>
+                    <span class="px-1.5 py-0.5 rounded text-white" style="background:${t.hex};color:${t.badgeText}">${escapeHtml(t.label)}${ev.seriesIndex ? ` · 第 ${ev.seriesIndex} 堂` : ''}</span>
                     <span class="px-1.5 py-0.5 rounded ${venueBadgeClass(ev)}">${escapeHtml(venueLabel(ev))}</span>
                   </div>
                 </div>
@@ -7414,7 +7463,8 @@
           </div>
         </section>`;
       }
-      listEl.innerHTML = html || '<p class="text-center text-sm text-slate-500 py-10">這兩星期沒有活動</p>';
+      const emptyMessage = selectedCalendarTypes.size || searchQuery ? '這兩星期沒有符合篩選的活動，可按「全部」或清除搜尋' : '這兩星期沒有活動';
+      listEl.innerHTML = html || `<p class="text-center text-sm text-slate-500 py-10">${escapeHtml(emptyMessage)}</p>`;
       listEl.querySelectorAll('.agenda-item').forEach(btn => btn.addEventListener('click', () => {
         const target = getAllEvents().find(x => x.id === btn.getAttribute('data-ev-id'));
         if (target) openSeriesEditModal(target);
