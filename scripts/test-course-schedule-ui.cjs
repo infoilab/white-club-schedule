@@ -428,7 +428,7 @@ test('modern A/B have independent future streams, retain 20 past offerings and p
 }));
 test('reset-mode offerings skip the teaching week together and past rows, global IDs and titles remain stable', () => fixture(async h => {
   const old = modernFixture(h, { restart: true }); h.seed(old); await h.whole(); await h.loadNotes();
-  assert.equal(h.node('#ee-naming-mode').value, 'classical'); h.skip('2026-12-13'); h.skip('2026-12-20'); await h.regen();
+  assert.equal(h.node('#ee-naming-mode').value, 'classical-continuous'); h.skip('2026-12-13'); h.skip('2026-12-20'); await h.regen();
   assertOriginalRows(h, old.slice(0, 20), { remarks: true }); assertOriginalRows(h, old.slice(20), { dates: false, remarks: true });
   assert.deepEqual(h.rows().slice(20).map(r => r.date), ['2026-12-26', '2026-12-27', '2027-01-02', '2027-01-03']);
   const once = h.rows(); await h.regen(); assert.deepEqual(h.rows(), once); assert.equal(h.node('#ee-count').value, '12');
@@ -534,6 +534,22 @@ for (const mode of ['general', 'modern']) {
     unseen.forEach(event => assert.equal(h.snapshot().find(row => row.id === event.id).date, event.date));
   }));
 }
+
+test('new editor offers only general and continuous classical modes, and continuous term 5 remains L17-L20', () => fixture(async h => {
+  h.w.openEventEditor(null); h.click('[data-booking-mode="plan"]');
+  assert.deepEqual(Array.from(h.node('#ee-naming-mode').options, option => [option.value, option.textContent]), [['general', '一般模式'], ['classical-continuous', '古文・接續']]);
+  h.input('#ee-naming-mode', 'classical-continuous'); h.input('#ee-title', '古文'); h.input('#ee-start-no', 17); h.input('#ee-term', 5);
+  h.input('#ee-first-date', '2026-12-12'); h.input('#ee-count', 4); h.checkbox('#ee-skip-holidays', false); await h.regen();
+  assert.deepEqual(h.rows().map(row => row.title), ['古文 L17・5期・A場 1/4', '古文 L17・5期・B場 1/4', '古文 L18・5期・A場 2/4', '古文 L18・5期・B場 2/4', '古文 L19・5期・A場 3/4', '古文 L19・5期・B場 3/4', '古文 L20・5期・A場 4/4', '古文 L20・5期・B場 4/4']);
+  assert.deepEqual(h.rows().slice(0, 2).map(row => row.date), ['2026-12-12', '2026-12-13']);
+  assert.equal(h.writes.length, 0);
+}));
+test('retired mode is not selectable on existing courses and opening/saving does not migrate stored metadata', () => fixture(async h => {
+  const old = modernFixture(h, { count: 2, restart: true, firstA: '2026-12-12', firstB: '2026-12-13' }); h.seed(old); await h.whole();
+  assert.deepEqual(Array.from(h.node('#ee-naming-mode').options, option => option.value), ['general', 'classical-continuous']);
+  assertOriginalRows(h, old); assert.deepEqual(h.snapshot(), old);
+  await h.save(); assertSaved(h, old); assert.equal(h.writes[0].naming.restartPerTerm, true);
+}));
 
 (async () => {
   console.log(`Offline DOM course schedule tests: jsdom@26.1.0 (${dependencyPath})`);

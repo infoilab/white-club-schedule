@@ -6848,7 +6848,7 @@
             ${!isNew && !isSeries ? '<p class="rounded-lg bg-blue-50 border border-blue-100 px-3 py-2 text-xs text-blue-800">原活動會保留為第 1 堂；儲存後轉為多堂系列，不會重複建立原活動</p>' : ''}
             <div class="rounded-xl border border-blue-200 bg-blue-50/40 p-3 space-y-3">
               <div class="ee-naming-grid" id="ee-naming-grid" role="group" aria-label="課程命名設定">
-                <label><span class="ee-plan-setting-label">命名模式</span><select id="ee-naming-mode" class="mt-1 ee-plan-setting-input ${inputCls}"><option value="general" ${initialNaming.mode === 'general' ? 'selected' : ''}>一般模式</option><option value="classical" ${initialNaming.restartPerTerm === true ? 'selected' : ''}>古文・重編</option><option value="classical-continuous" ${initialNaming.mode === 'classical' && initialNaming.restartPerTerm !== true ? 'selected' : ''}>古文・接續</option></select></label>
+                <label><span class="ee-plan-setting-label">命名模式</span><select id="ee-naming-mode" class="mt-1 ee-plan-setting-input ${inputCls}"><option value="general" ${initialNaming.mode === 'general' ? 'selected' : ''}>一般模式</option><option value="classical-continuous" ${initialNaming.mode === 'classical' ? 'selected' : ''}>古文・接續</option></select></label>
                 <label><span class="ee-plan-setting-label">開始堂數</span><input id="ee-start-no" type="number" min="1" max="9999" step="1" value="${initialNaming.startNo}" class="mt-1 ee-plan-setting-input ${inputCls}"></label>
                 <label data-classical-setting class="hidden"><span class="ee-plan-setting-label">開始期數</span><input id="ee-term" type="number" min="1" max="999" step="1" value="${initialNaming.term}" class="mt-1 ee-plan-setting-input ${inputCls}"></label>
                 <label data-classical-setting class="hidden"><span class="ee-plan-setting-label">每期堂數</span><input id="ee-lessons-per-term" type="number" min="1" max="60" step="1" value="${initialNaming.lessonsPerTerm || 4}" class="mt-1 ee-plan-setting-input ${inputCls}"></label>
@@ -6897,6 +6897,9 @@
       let batchVisited = false;
       let manuallyEdited = false;
       let typeChanged = false;
+      // The retired mode cannot be selected or created. Only unchanged existing
+      // records retain their stored contract; opening/saving is not a migration.
+      let preserveLegacyRestart = !isNew && initialNaming.restartPerTerm === true;
       form.querySelectorAll('input[name="ee-type"]').forEach(input => input.addEventListener('change', () => { typeChanged = true; }));
       const deletedIds = new Set();
       let lastEditingScope = 'single';
@@ -6932,7 +6935,7 @@
       const skipOptions = () => ({ skipHolidays: $('ee-skip-holidays').checked, skipDates: [...new Set([...skipDates, ...($('ee-skip-date').value ? [$('ee-skip-date').value] : [])])] });
       const sortRows = () => rows.sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
       const courseTitle = () => (['plan', 'series'].includes(getScope()) ? $('ee-title').value : (isNew ? $('ee-title').value : editingTitles.series)).trim();
-      const namingValues = () => normalizeCourseNaming({ mode: $('ee-naming-mode').value === 'general' ? 'general' : 'classical', startNo: Number($('ee-start-no').value), term: Number($('ee-term').value), parts: Number($('ee-parts').value), ...($('ee-naming-mode').value !== 'general' ? { lessonsPerTerm: Number($('ee-lessons-per-term').value) } : {}), ...($('ee-naming-mode').value === 'classical' ? { restartPerTerm: true } : {}) });
+      const namingValues = () => normalizeCourseNaming({ mode: $('ee-naming-mode').value === 'general' ? 'general' : 'classical', startNo: Number($('ee-start-no').value), term: Number($('ee-term').value), parts: Number($('ee-parts').value), ...($('ee-naming-mode').value !== 'general' ? { lessonsPerTerm: Number($('ee-lessons-per-term').value) } : {}), ...(preserveLegacyRestart && $('ee-naming-mode').value !== 'general' ? { restartPerTerm: true } : {}) });
       // Dates are planning defaults, not private metadata. Legacy streams remain
       // independent; reset mode advances/skips every session in a teaching week together.
       const offeringDates = {};
@@ -7040,7 +7043,7 @@
       titleResizeObserver?.observe($('ee-sessions'));
       const updateAutoTitles = () => {
         const classical = $('ee-naming-mode').value !== 'general';
-        const restart = $('ee-naming-mode').value === 'classical';
+        const restart = classical && preserveLegacyRestart;
         $('ee-naming-grid').classList.toggle('ee-classical-mode', classical);
         form.querySelectorAll('[data-classical-setting]').forEach(label => label.classList.toggle('hidden', !classical));
         $('ee-start-no').max = String(restart ? Number($('ee-lessons-per-term').value) || 4 : 9999);
@@ -7186,13 +7189,14 @@
         applyScope();
       };
       $('ee-title').addEventListener('input', updateAutoTitles);
-      let previousNamingMode = $('ee-naming-mode').value;
       $('ee-naming-mode').addEventListener('input', () => {
-        // Only an explicit mode switch converts a global start number to its local L.
-        // Merely loading an old course never clamps its saved value or changes its phase.
-        const n = Number($('ee-lessons-per-term').value), start = Number($('ee-start-no').value);
-        if ($('ee-naming-mode').value === 'classical' && previousNamingMode !== 'classical' && Number.isInteger(n) && n > 0 && Number.isInteger(start) && start > n) $('ee-start-no').value = String((start - 1) % n + 1);
-        previousNamingMode = $('ee-naming-mode').value;
+        // An explicit choice exits the stored legacy contract. Preserve its global
+        // starting ordinal rather than silently renaming/re-numbering existing rows.
+        if (preserveLegacyRestart) {
+          const n = Number($('ee-lessons-per-term').value), term = Number($('ee-term').value), start = Number($('ee-start-no').value);
+          if (Number.isInteger(n) && n > 0 && Number.isInteger(term) && term > 0 && Number.isInteger(start) && start > 0) $('ee-start-no').value = String((term - 1) * n + start);
+          preserveLegacyRestart = false;
+        }
         updateAutoTitles();
       });
       ['ee-start-no', 'ee-term', 'ee-lessons-per-term', 'ee-parts'].forEach(id => $(id).addEventListener('input', updateAutoTitles));
