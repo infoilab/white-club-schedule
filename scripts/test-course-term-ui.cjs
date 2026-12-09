@@ -15,7 +15,7 @@ const byId = (p, id, f) => p.locator(`#ee-sessions [data-session-id="${id}"] [da
 const records = p => p.evaluate(() => readIlabTestEvents());
 const cancel = p => p.locator('#event-editor-form').getByRole('button', { name: '取消', exact: true }).click();
 async function save(p) { await p.locator('#ee-save').click(); await p.locator('#modal-event-editor').waitFor({ state: 'hidden' }); }
-async function whole(p, id) { await p.evaluate(id => openEventEditor(feedEvents.find(e => e.id === id)), id); await p.locator('input[name="ee-scope"][value="series"]').locator('..').click(); }
+async function whole(p, id) { await p.evaluate(id => openEventEditor(feedEvents.find(e => e.id === id)), id); await p.locator('input[name="ee-scope"][value="series"]').locator('..').click(); await p.locator('#ee-preserve-past').uncheck(); }
 async function plan(p, { start = 1, term = 1, count = 5, parts = 2, lessons = 4, a = '2026-11-21', b = '2026-11-22' } = {}) {
   await p.evaluate(() => openEventEditor(null));
   await p.locator('#ee-title').fill('古文'); await p.locator('[data-booking-mode="plan"]').click();
@@ -27,7 +27,7 @@ async function plan(p, { start = 1, term = 1, count = 5, parts = 2, lessons = 4,
 }
 const expectedTitles = (start, term, count, parts = 2, lessons = 4) => Array.from({ length: count * parts }, (_, i) => {
   const ordinal = (term - 1) * lessons + start + Math.floor(i / parts);
-  return `古文 L${(ordinal - 1) % lessons + 1}・${Math.floor((ordinal - 1) / lessons) + 1}期・${i % parts + 1}節`;
+  return `古文 L${(ordinal - 1) % lessons + 1}・${Math.floor((ordinal - 1) / lessons) + 1}期・${i % parts + 1}節 ${(ordinal - 1) % lessons + 1}/${lessons}`;
 });
 const stable = es => es.map(({ id, title, date, startTime, endTime, remark, lessonIdentity }) => ({ id, title, date, startTime, endTime, remark: remark || '', lessonIdentity })).sort((a, b) => a.id.localeCompare(b.id));
 async function pureSafety() {
@@ -43,9 +43,25 @@ async function pureSafety() {
   for (const bad of ['true', 1, null, undefined]) assert.throws(() => c.normalizeCourseNaming({ ...reset, restartPerTerm: bad }));
   for (const bad of [{ ...legacy, restartPerTerm: true }, { ...reset, mode: 'general' }, { ...reset, startNo: 5 }]) assert.throws(() => c.normalizeCourseNaming(bad));
   assert.deepEqual(plain(c.courseLessonIdentity(reset, 2)), { lessonNo: 5, term: 2, offering: 1 });
-  assert.equal(c.courseLessonTitle('古文', reset, 2), '古文 L1・2期・1節');
+  assert.equal(c.courseLessonTitle('古文', reset, 2), '古文 L1・2期・1節 1/4');
   assert.equal(c.courseLessonTitle('古文', legacy, 1), '古文 L9・3期・2節');
-  assert.equal(c.courseLessonTitle('古文', modern, 8), '古文 L21・6期・A場');
+  assert.equal(c.courseLessonTitle('古文', modern, 8), '古文 L21・6期・A場 1/4');
+  assert.deepEqual([0, 1, 2, 6].map(offset => c.courseLessonTitle('古文', modern, offset)), ['古文 L17・5期・A場 1/4', '古文 L17・5期・B場 1/4', '古文 L18・5期・A場 2/4', '古文 L20・5期・A場 4/4']);
+  for (const canonical of ['古文 L18・5期・A場', '古文 L1・2期・2節', '古文 L9(第3期) 1']) {
+    const naming = canonical.includes('2期') ? reset : modern;
+    const progressed = c.courseLessonProgressTitle(canonical, naming);
+    assert.equal(progressed, `${canonical} ${canonical.includes('L18') ? 2 : 1}/4`);
+    assert.deepEqual(plain(c.parseCourseLessonTitle(progressed)), plain(c.parseCourseLessonTitle(canonical)));
+    assert.deepEqual(plain(c.savedLessonIdentity({ title: progressed, naming })), plain(c.savedLessonIdentity({ title: canonical, naming })));
+    assert.equal(c.courseLessonProgressTitle(progressed, naming), progressed);
+  }
+  assert.equal(c.courseLessonProgressTitle('古文 L9・3期・2節', legacy), '古文 L9・3期・2節');
+  assert.equal(c.courseLessonProgressTitle('手寫名稱', modern), '手寫名稱');
+  for (const suffix of ['0/4', '5/4', '1/0', '1/61']) {
+    const invalid = `古文 L18・5期・A場 ${suffix}`;
+    assert.equal(c.parseCourseLessonTitle(invalid), null);
+    assert.equal(c.courseLessonProgressTitle(invalid, modern), invalid);
+  }
   const title = '古文 L1・2期・2節';
   assert.deepEqual(plain(c.savedLessonIdentity({ title, naming: reset })), { lessonNo: 5, term: 2, offering: 2 });
   assert.deepEqual(plain(c.savedLessonIdentity({ title })), { lessonNo: 1, term: 2, offering: 2 });
@@ -87,7 +103,7 @@ async function pureSafety() {
     await cancel(p); assert.deepEqual(await records(p), []); pass('Nov21/22 phase1 L1, paired weekly L2/L3/L4, fifth content lesson phase2 L1; clear five-field mode and zero cancel writes');
 
     await plan(p, { start: 4, count: 2 }); assert.deepEqual(await titles(p), expectedTitles(4, 1, 2));
-    await p.locator('#ee-add-session').click(); assert.deepEqual((await titles(p)).slice(-2), ['古文 L2・2期・1節', '古文 L2・2期・2節']);
+    await p.locator('#ee-add-session').click(); assert.deepEqual((await titles(p)).slice(-2), ['古文 L2・2期・1節 2/4', '古文 L2・2期・2節 2/4']);
     assert.equal(await p.locator('#ee-start-no').getAttribute('max'), '4'); const beforeBad = await titles(p);
     await p.locator('#ee-start-no').fill('5'); await p.locator('#ee-save').click(); assert.match(await p.locator('#ee-error').innerText(), /期內開始堂數/);
     assert.deepEqual(await titles(p), beforeBad); assert.deepEqual(await records(p), []); await cancel(p);
@@ -109,7 +125,7 @@ async function pureSafety() {
     await plan(p, { count: 2, a: '2026-12-25', b: '2026-12-26' }); await p.locator('#ee-skip-holidays').check(); await p.locator('#ee-regen').click();
     assert.deepEqual(await dates(p), ['2027-01-08', '2027-01-09', '2027-01-15', '2027-01-16']); assert.deepEqual(await titles(p), expectedTitles(1, 1, 2)); await cancel(p);
     await plan(p, { count: 1 }); await p.locator('#ee-skip-date').fill('2026-11-29'); await p.locator('#ee-add-session').click();
-    assert.deepEqual((await dates(p)).slice(-2), ['2026-12-05', '2026-12-06']); assert.deepEqual((await titles(p)).slice(-2), ['古文 L2・1期・1節', '古文 L2・1期・2節']); await cancel(p);
+    assert.deepEqual((await dates(p)).slice(-2), ['2026-12-05', '2026-12-06']); assert.deepEqual((await titles(p)).slice(-2), ['古文 L2・1期・1節 2/4', '古文 L2・1期・2節 2/4']); await cancel(p);
     await plan(p, { count: 2 }); await p.locator('#ee-skip-date').fill('2026-11-22'); await p.locator('#ee-regen').click();
     assert.deepEqual(await dates(p), ['2026-11-28', '2026-11-29', '2026-12-05', '2026-12-06']); await cancel(p);
     pass('holiday in either configured session skips whole teaching week, including Jan1; second-session skip date pairs regen and +one without L gaps');
@@ -127,7 +143,7 @@ async function pureSafety() {
     await p.waitForFunction(id => !document.querySelector(`#ee-sessions [data-session-id="${id}"] textarea`).disabled, handwritten.id);
     await p.locator('#ee-regen').click(); assert.equal(await byId(p, handwritten.id, 'remark').inputValue(), 'PRIVATE PHASE 2'); await save(p); assert.deepEqual(stable(await records(p)), stable(saved));
     await whole(p, first.id); await p.locator('#ee-skip-holidays').uncheck(); await p.locator('#ee-add-session').click();
-    assert.deepEqual((await titles(p)).slice(-2), ['古文 L2・2期・1節', '古文 L2・2期・2節']); assert.deepEqual((await dates(p)).slice(-2), ['2026-12-05', '2026-12-04']); await save(p);
+    assert.deepEqual((await titles(p)).slice(-2), ['古文 L2・2期・1節 2/4', '古文 L2・2期・2節 2/4']); assert.deepEqual((await dates(p)).slice(-2), ['2026-12-05', '2026-12-04']); await save(p);
     const added = await records(p); assert.deepEqual(stable(added.filter(e => saved.some(old => old.id === e.id))), stable(saved)); assert.ok(added.filter(e => e.lessonIdentity.lessonNo === 6).every(e => e.remark === ''));
     await whole(p, first.id); await p.locator('#ee-lessons-per-term').fill('5'); const fixedTitles = await titles(p), fixedDates = await dates(p);
     for (const selector of ['#ee-add-session', '#ee-regen']) { await p.locator(selector).click(); assert.match(await p.locator('#ee-error').innerText(), /期數與全域課堂識別資料不符/); assert.deepEqual(await titles(p), fixedTitles); assert.deepEqual(await dates(p), fixedDates); assert.deepEqual(await records(p), added); }
@@ -139,8 +155,8 @@ async function pureSafety() {
       { ...base, id: 'hidden-a', title: '古文 L4・2期・1節', date: '2028-11-18', endDate: '2028-11-18', remark: 'PRIVATE UNSEEN RESET', hasRemark: true },
       { ...base, id: 'hidden-b', title: '古文 L4・2期・2節', date: '2028-11-19', endDate: '2028-11-19' }]); feedEvents = feedEvents.filter(e => e.id === 'shown'); });
     const partial = await records(p); await whole(p, 'shown'); await p.locator('#ee-skip-holidays').uncheck(); await p.locator('#ee-add-session').click();
-    assert.deepEqual((await titles(p)).slice(-2), ['古文 L1・3期・1節', '古文 L1・3期・2節']); assert.deepEqual((await dates(p)).slice(-2), ['2028-11-25', '2028-11-26']); await save(p);
-    const complete = await records(p); assert.deepEqual(stable(complete.filter(e => partial.some(old => old.id === e.id))), stable(partial));
+    assert.deepEqual((await titles(p)).slice(-2), ['古文 L1・3期・1節 1/4', '古文 L1・3期・2節 1/4']); assert.deepEqual((await dates(p)).slice(-2), ['2028-11-25', '2028-11-26']); await save(p);
+    const complete = await records(p); assert.deepEqual(stable(complete.filter(e => partial.some(old => old.id === e.id))), stable(partial.map(e => e.id === 'shown' ? { ...e, title: '古文 L1・1期・1節 1/4' } : e)));
     assert.deepEqual(complete.filter(e => e.lessonIdentity?.lessonNo === 9).map(e => e.lessonIdentity.offering).sort(), [1, 2]);
     pass('explicit saved reset marker lifts local parsed names outside Feed to global L8; next full phase3 L1 ordinal9 advances unseen anchors and preserves private note');
 
@@ -167,8 +183,8 @@ async function pureSafety() {
       { ...base, id: 'old-a', title: '古文 L18・5期・A場', date: '2026-11-21', endDate: '2026-11-21', lessonIdentity: { lessonNo: 18, term: 5, offering: 1 } },
       { ...base, id: 'old-b', title: '古文 L18・5期・B場', date: '2026-11-22', endDate: '2026-11-22', lessonIdentity: { lessonNo: 18, term: 5, offering: 2 } }]); });
     const legacy = await records(p); await whole(p, 'old-a'); assert.equal(await p.locator('#ee-naming-mode').inputValue(), 'classical-continuous'); assert.equal(await p.locator('#ee-start-no').inputValue(), '18'); assert.equal(await p.locator('#ee-start-no').getAttribute('max'), '9999');
-    await p.locator('#ee-naming-mode').selectOption('classical'); assert.equal(await p.locator('#ee-start-no').inputValue(), '2'); assert.equal(await p.locator('#ee-term').inputValue(), '5'); assert.deepEqual(await titles(p), legacy.map(e => e.title));
-    await p.locator('#ee-add-session').click(); assert.deepEqual((await titles(p)).slice(-2), ['古文 L3・5期・1節', '古文 L3・5期・2節']); await cancel(p); assert.deepEqual(await records(p), legacy);
+    await p.locator('#ee-naming-mode').selectOption('classical'); assert.equal(await p.locator('#ee-start-no').inputValue(), '2'); assert.equal(await p.locator('#ee-term').inputValue(), '5'); assert.deepEqual(await titles(p), legacy.map(e => `${e.title} 2/4`));
+    await p.locator('#ee-add-session').click(); assert.deepEqual((await titles(p)).slice(-2), ['古文 L3・5期・1節 3/4', '古文 L3・5期・2節 3/4']); await cancel(p); assert.deepEqual(await records(p), legacy);
     await whole(p, 'old-a'); assert.equal(await p.locator('#ee-naming-mode').inputValue(), 'classical-continuous'); assert.equal(await p.locator('#ee-start-no').inputValue(), '18'); await cancel(p);
     await p.evaluate(() => saveIlabTestEvents([{ id: 'ordinary', title: '原有單次講座名稱', type: 'Course', date: '2026-11-21', endDate: '2026-11-21', startTime: '19:00', endTime: '20:30', venues: ['2F'], remark: 'PRIVATE ORIGINAL SINGLE', hasRemark: true, updated: 'v1' }]));
     await whole(p, 'ordinary'); await p.locator('#ee-naming-mode').selectOption('classical'); await p.locator('#ee-start-no').fill('4'); await p.locator('#ee-term').fill('1'); await p.locator('#ee-parts').fill('2'); await p.locator('#ee-count').fill('1'); await p.locator('#ee-first-date').fill('2026-11-21'); await p.locator('#ee-first-date-b').fill('2026-11-20'); await p.locator('#ee-skip-holidays').uncheck(); await p.locator('#ee-regen').click();
