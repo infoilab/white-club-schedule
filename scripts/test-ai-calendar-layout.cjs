@@ -1,0 +1,50 @@
+#!/usr/bin/env node
+'use strict';
+// Finite offline UI check. Only local Tailwind vendor and logo are served; every other network request is blocked.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'..'),harness=process.env.WHITECLUB_UI_HARNESS||path.resolve(root,'..','white-club-ui-tests');
+const {chromium}=require(require.resolve('playwright',{paths:[harness]}));
+const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const ai=html.slice(html.indexOf('    // ==================== VOLINK AI 智慧填表與海報辨識'),html.indexOf('    // ==================== VOLINK AI 參數管理'));
+const fixture=html.replace(/<script\b(?![^>]*cdn\.tailwindcss)[^>]*>[\s\S]*?<\/script>/gi,'').replace('</body>',`<script>
+let FEED_MODE=true,FORMAL_FEED=true,ILAB_TEST_MODE=false,cloudSyncReady=true,cloudAuthGeneration=0,cloudUser={};
+let currentStartDate=new Date('2026-12-13T00:00:00');
+const EVENT_TYPES=[['Event','活動'],['Course','課程'],['Visit','參觀／Booking'],['Notice','通知'],['Misc','其他'],['Other','Titanic']].map(([key,label])=>({key,label}));
+const VENUES=[['1S','1/F 細房'],['1B','1/F 大房'],['2F','2/F']].map(([key,label])=>({key,label})),DEFAULT_VENUE='2F';
+const appStorage={getItem:()=>null},getAllEvents=()=>[],safeCreateIcons=()=>{},showToast=()=>{},beginBusy=()=>1,endBusy=()=>{},approvedCloudUser=()=>true;
+function fetchCalendarFeed(){throw Error('OFFLINE unexpected feed');} function sendCalendarWrite(){throw Error('OFFLINE unexpected write');}
+${ai}
+window.seedAiLayout=()=>{aiCalendarRows=[{title:'【古老密語】北歐神話的盧恩符文：活動名稱完整核對',date:'2026-12-15',startTime:'19:00',endTime:'20:30',type:'Event',venues:['1B','2F'],include:true,confidence:'low',notes:'時間請核對',inferredEndTime:true}];renderAiCalendarResults();};
+</script></body>`);
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
+ const errors=[],blocked=[],records=[];
+ try{
+  for(const width of [1440,730,640,375,320]){
+   const page=await browser.newPage({viewport:{width,height:900}});page.on('pageerror',error=>errors.push(error.message));
+   await page.route('**/*',route=>{
+    const url=route.request().url();
+    if(url==='https://whiteclub-layout.invalid/')return route.fulfill({contentType:'text/html',body:fixture});
+    if(url.includes('cdn.tailwindcss.com/3.4.17'))return route.fulfill({contentType:'application/javascript',body:fs.readFileSync(path.join(harness,'vendor/tailwind-3.4.17.js'))});
+    if(url.includes('white%20club')||url.includes('white club'))return route.fulfill({contentType:'image/png',body:fs.readFileSync(path.join(root,'white club 深 pink@1200x.png'))});
+    blocked.push(url);return route.abort();
+   });
+   await page.goto('https://whiteclub-layout.invalid/');await page.waitForTimeout(250);
+   await page.evaluate(()=>document.getElementById('app-startup-loading')?.remove());
+   const button=page.locator('#btn-open-ai-calendar-import');await button.click();await page.evaluate(()=>window.seedAiLayout());await page.waitForTimeout(100);
+   const geometry=await page.evaluate(()=>{
+    const modal=document.querySelector('#modal-ai-calendar-import .modal-dialog');
+    const rect=modal.getBoundingClientRect(),button=document.getElementById('btn-open-ai-calendar-import').getBoundingClientRect();
+    const fields=[...modal.querySelectorAll('input:not([type=file]),select')].map(field=>({label:field.getAttribute('aria-label')||field.id,width:field.getBoundingClientRect().width,right:field.getBoundingClientRect().right}));
+    return {viewport:innerWidth,left:rect.left,right:rect.right,scrollWidth:modal.scrollWidth,clientWidth:modal.clientWidth,buttonRight:button.right,fields};
+   });
+   records.push(geometry);assert.ok(geometry.left>=0&&geometry.right<=width+1,`${width}: modal fits viewport`);assert.ok(geometry.scrollWidth<=geometry.clientWidth+1,`${width}: no modal horizontal overflow`);
+   assert.ok(geometry.buttonRight<=width+1,`${width}: top AI button visible within viewport`);
+   assert.ok(geometry.fields.every(field=>field.width>0&&field.right<=geometry.right+1),`${width}: all editable fields fit`);
+   if(width===1440||width===375)await page.screenshot({path:`/tmp/whiteclub-ai-${width}.png`});
+   await page.locator('#btn-close-ai-calendar-import').click();assert.ok(await page.locator('#modal-ai-calendar-import').evaluate(el=>el.classList.contains('hidden')));await page.close();
+   console.log(`PASS ${width}px: top-right AI entry, modal, all fields and close interaction fit`);
+  }
+  assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);console.log('Five viewport checks passed; zero page errors; zero live API/service requests.');
+ }finally{fs.writeFileSync('/tmp/whiteclub-ai-layout.json',JSON.stringify({records,errors,blocked},null,2));await browser.close();}
+})().catch(error=>{console.error(error.stack);process.exitCode=1;});

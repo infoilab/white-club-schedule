@@ -114,3 +114,13 @@ node scripts/test-course-naming.cjs
 ### 2026-12-09 17:02 命名選項簡化
 
 依使用者最新要求移除「古文・重編」選項，新增與編輯只提供「一般模式」及「古文・接續」。新課程不能選取或建立重編模式；古文接續仍採第5期L17–L20、A/B場及1/4至4/4。之前已儲存的命名資料只作讀取兼容，開啟或一般儲存不自動遷移；只有明確切換模式才退出舊契約。沒有批次修改課堂或資料橋。現行37組隔離DOM回歸全部通過；先前重編新建UI案例屬歷史功能參考，不再是現行可選功能，既有資料兼容由現行DOM回歸涵蓋。
+
+## 2026-12-13 AI 截圖加行程
+
+右上「AI 截圖」於列表、7 日、月曆可用，支援 Ctrl+V／Cmd+V 貼上截圖或上載／拖放 PNG、JPG、WEBP（15 MB 上限），可辨識單張活動海報及月度時間表。沿用右上 AI 設定的 API Key、OpenAI-compatible Base URL 及支援圖片的模型；Key 只存目前瀏覽器，不寫入 GitHub／Firebase，但會連同圖片傳送至使用者指定 AI 服務，服務須支援瀏覽器 CORS，建議使用有限額金鑰。未提供 Key，不宣稱真實 AI 供應商連線已驗證。
+
+辨識只建立記憶體草稿，完整日期保留原年月日；日數才按所選月份補齊。結果可逐項修改日期、名稱、時間、六種現有類型及多選場地。缺少結束時間預填 90 分鐘並提示；不確定／低信心提示保留。跨午夜及全日活動請走原「新增活動」。按「確認並寫入日曆」後才由現有 `sendCalendarWrite` 的單堂 `create` 路徑寫入 Google Calendar，保留 community 指定帳戶／更表就緒及 token 檢查，不用舊 browser Calendar token，也不寫入本機 eventsData。
+
+確認前獨立讀取 no-store、refresh=1 的公開 Feed，避免既有輪詢排隊提早返回而誤稱已刷新。完全相同日期、正規化名稱及開始時間略過；疑似重複預設不選，重新讀取才發現的疑似重複亦須再次核對。每項單獨建立，最多60項，不將不同活動誤建為系列。成功項目鎖定不重送；失敗／回應不明保留結果並停止其餘提交，核對 Google Calendar 後才可明確重新允許該項。Feed 窗口以現有資料橋範圍為準（62日前至300日後），並非全歷史或跨裝置原子去重；網路斷線不能保证服務端沒有寫入。
+
+新增 `node scripts/test-ai-calendar-import.cjs` 執行17組完全離線 DOM／真實 writer 路徑測試。`node scripts/test-ai-calendar-layout.cjs` 使用外部 harness 的 Playwright、Chromium及 `vendor/tailwind-3.4.17.js` 檢查版面；所有服務請求攔截在 .invalid fixture。未修改 Apps Script 第11版來源／部署、Firebase設定、原Vercel網站或廣告Dashboard，亦未使用正式活動／更表進行增刪改測試。
