@@ -19,3 +19,10 @@
 ## 驗證及交付
 
 用完全離線 mock／DOM 測試驗證辨識、確認、授權路徑與部分失敗；不增刪改正式業務日曆／更表作測試。不改 Apps Script 来源／部署、Firebase 規則、原 Vercel 網站或廣告 Dashboard。程式碼保存至該 GitHub repo；GitHub Pages 是否上線須以實際部署與 HTTP 回執確認，不以 push 成功代替。
+
+## Titanic 付款預約日程
+
+- 沿用同一 Google Calendar Feed，Titanic 網站已確認付款的預約須在此職員網站的列表、7 日及月曆正常顯示，並可經現有 Titanic 類型篩選找到；不另建日曆或同步系統。
+- 精確識別「鐵達尼體驗預約｜N人」的自動預約標題，不將其他參觀／Booking 或一般活動錯誤歸類。
+- 用戶 2026-12-13 指示每堂按 30–45 分鐘完成；缺少結束時間的 Titanic 預約，以 45 分鐘作網站顯示排程預設。職員已設定的有效結束時間優先，其他活動時間規則保持不變。
+- 此修復只處理顯示與篩選，不改 Google 原活動、付款／名額、預約資料、ACK 或寄信狀態，不重寄 Booking 通知。用真實登入後的指定 GitHub Pages 頁面核對，不只驗 Google Feed。

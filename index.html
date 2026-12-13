@@ -3390,15 +3390,24 @@
     const PIXELS_PER_MINUTE = 84 / 60;
 
 
+    function getTimelineEventInterval(ev) {
+      if (ev.allDay || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(ev.startTime || '')) return null;
+      const start = timeToMinutes(ev.startTime);
+      const displayEnd = getEventDisplayEnd(ev);
+      if (ev.endTime && !displayEnd) return null;
+      // 其他開始時間單點只用一分鐘的版面標記；不是活動時長，也不顯示／寫入結束時間。
+      const end = displayEnd ? displayEnd.minutes : start + 1;
+      return end > start ? { start, end } : null;
+    }
+
     // 同一星期所有場地共用同一時間範圍，完整容納 10:00 前／22:00 後活動。
     function getTimelineHours(events) {
       let startHour = START_HOUR;
       let endHour = END_HOUR;
       events.forEach(ev => {
-        if (ev.allDay || !/^\d{2}:\d{2}$/.test(ev.startTime || '') || !/^\d{2}:\d{2}$/.test(ev.endTime || '')) return;
-        const start = timeToMinutes(ev.startTime);
-        const end = timeToMinutes(ev.endTime);
-        if (end <= start) return;
+        const interval = getTimelineEventInterval(ev);
+        if (!interval) return;
+        const { start, end } = interval;
         startHour = Math.min(startHour, Math.floor(start / 60));
         endHour = Math.max(endHour, Math.ceil(end / 60));
       });
@@ -3407,15 +3416,15 @@
 
     function computeOverlappingEventLayout(events) {
       if (!events || events.length === 0) return [];
-      const sorted = [...events].sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime) || timeToMinutes(b.endTime) - timeToMinutes(a.endTime));
+      const intervals = new Map(events.map(ev => [ev, getTimelineEventInterval(ev)]));
+      const sorted = [...events].filter(ev => intervals.get(ev)).sort((a, b) => intervals.get(a).start - intervals.get(b).start || intervals.get(b).end - intervals.get(a).end);
 
       const clusters = [];
       let currentCluster = [];
       let clusterEnd = -1;
 
       sorted.forEach(ev => {
-        const s = timeToMinutes(ev.startTime);
-        const e = timeToMinutes(ev.endTime);
+        const { start: s, end: e } = intervals.get(ev);
         if (currentCluster.length === 0) {
           currentCluster.push(ev);
           clusterEnd = e;
@@ -3433,20 +3442,21 @@
       const positioned = [];
       clusters.forEach(cluster => {
         const columns = [];
+        const columnIndices = new Map();
         cluster.forEach(ev => {
-          const s = timeToMinutes(ev.startTime);
+          const s = intervals.get(ev).start;
           let placed = false;
           for (let i = 0; i < columns.length; i++) {
             const last = columns[i][columns[i].length - 1];
-            if (timeToMinutes(last.endTime) <= s) {
+            if (intervals.get(last).end <= s) {
               columns[i].push(ev);
               placed = true;
-              ev._col = i;
+              columnIndices.set(ev, i);
               break;
             }
           }
           if (!placed) {
-            ev._col = columns.length;
+            columnIndices.set(ev, columns.length);
             columns.push([ev]);
           }
         });
@@ -3454,10 +3464,10 @@
         cluster.forEach(ev => {
           positioned.push({
             event: ev,
-            colIndex: ev._col || 0,
-            totalCols: totalCols
+            colIndex: columnIndices.get(ev),
+            totalCols: totalCols,
+            ...intervals.get(ev)
           });
-          delete ev._col;
         });
       });
 
@@ -3677,10 +3687,10 @@
     function buildTimelinePresentation(events, dates, range) {
       const start = range.startHour * 60;
       const end = range.endHour * 60;
-      const validTimed = events.filter(ev => !ev.allDay
-        && /^\d{2}:\d{2}$/.test(ev.startTime || '') && /^\d{2}:\d{2}$/.test(ev.endTime || '')
-        && timeToMinutes(ev.endTime) > timeToMinutes(ev.startTime)
-        && timeToMinutes(ev.endTime) > start && timeToMinutes(ev.startTime) < end);
+      const validTimed = events.filter(ev => {
+        const interval = getTimelineEventInterval(ev);
+        return interval && interval.end > start && interval.start < end;
+      });
       const columns = new Map();
       const requirements = [];
       const boundaries = new Set([start, end]);
@@ -3692,8 +3702,8 @@
         const width = laneWidth * lanes;
         columns.set(`${date}|${venue.key}`, { width, laneWidth, positioned });
         positioned.forEach(row => {
-          const visibleStart = Math.max(start, timeToMinutes(row.event.startTime));
-          const visibleEnd = Math.min(end, timeToMinutes(row.event.endTime));
+          const visibleStart = Math.max(start, row.start);
+          const visibleEnd = Math.min(end, row.end);
           boundaries.add(visibleStart);
           boundaries.add(visibleEnd);
           const measure = makeTimelineEventCard(row.event);
@@ -3747,9 +3757,9 @@
         line.style.top = `${presentation.at(h * 60)}px`;
         col.appendChild(line);
       }
-      info.positioned.forEach(({ event: ev, colIndex }) => {
-        const start = Math.max(timelineRange.startHour * 60, timeToMinutes(ev.startTime));
-        const end = Math.min(timelineRange.endHour * 60, timeToMinutes(ev.endTime));
+      info.positioned.forEach(({ event: ev, colIndex, start: intervalStart, end: intervalEnd }) => {
+        const start = Math.max(timelineRange.startHour * 60, intervalStart);
+        const end = Math.min(timelineRange.endHour * 60, intervalEnd);
         const top = presentation.at(start);
         const height = presentation.at(end) - top;
         const gap = Math.min(3, height * 0.1);
@@ -3817,7 +3827,7 @@
           const style = getTypeStyle(ev);
           eventsHtml += `
             <div class="month-event-item px-1.5 py-0.5 rounded text-[11px] font-bold truncate border flex items-center justify-between gap-1 mb-1 shadow-2xs hover:scale-[1.01] transition cursor-pointer" style="background-color: ${style.surface}; border-color: ${style.border}; color: ${style.text}" data-ev-id="${escapeHtml(ev.id)}">
-              <span class="truncate">${escapeHtml(ev.allDay ? '全日' : ev.startTime)} ${escapeHtml(ev.title)}</span>
+              <span class="truncate">${escapeHtml(getEventDisplayEnd(ev)?.defaulted ? formatEventTime(ev) : (ev.allDay ? '全日' : ev.startTime))} ${escapeHtml(ev.title)}</span>
               <span class="text-[9px] font-black px-1 rounded shrink-0 ${venueBadgeClass(ev)}">${escapeHtml(venueLabel(ev))}</span>
             </div>
           `;
@@ -6133,8 +6143,12 @@
       }) };
     }
 
+    function isTitanicBooking(ev) {
+      return /^鐵達尼體驗預約｜[1-9]\d*人$/.test(ev?.title || '');
+    }
+
     function getTypeStyle(ev) {
-      const key = ev?.type === 'Reservation' ? 'Visit' : ev?.type;
+      const key = isTitanicBooking(ev) ? 'Other' : (ev?.type === 'Reservation' ? 'Visit' : ev?.type);
       const found = EVENT_TYPES.find(t => t.key === key) || EVENT_TYPES[EVENT_TYPES.length - 1];
       const type = displayEventType(found);
       const hex = safeHexColor(type.hex, '#616161');
@@ -6211,9 +6225,22 @@
       return eventVenues(ev).every(isFirstFloorVenue) ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800';
     }
 
+    // 顯示用預設：只限鐵達尼通用預約；明確的結束時間優先，不更改 Feed／日曆資料。
+    function getEventDisplayEnd(ev) {
+      const validClock = value => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value || '');
+      if (ev.allDay) return null;
+      if (ev.endTime) return validClock(ev.endTime) || ev.endTime === '24:00' ? { time: ev.endTime, minutes: timeToMinutes(ev.endTime), defaulted: false } : null;
+      if (!isTitanicBooking(ev) || !validClock(ev.startTime)) return null;
+      const minutes = timeToMinutes(ev.startTime) + 45;
+      const clock = `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+      return { time: `${minutes >= 1440 ? '翌日 ' : ''}${clock}`, minutes, defaulted: true };
+    }
+
     function formatEventTime(ev) {
       if (ev.allDay) return '全日';
-      return `${ev.startTime || ''} - ${ev.endTime || ''}`;
+      const end = getEventDisplayEnd(ev);
+      if (!ev.endTime && !end) return `${ev.startTime || '預約時間'}（未提供結束時間）`;
+      return `${ev.startTime || ''} - ${end?.time || ev.endTime}${end?.defaulted ? '（預設45分鐘）' : ''}`;
     }
 
     function addDaysYMD(ymd, days) {
@@ -7818,8 +7845,9 @@
           <div class="space-y-2 mt-1">
             ${dayEvents.length ? dayEvents.map(ev => {
               const t = getTypeStyle(ev);
+              const end = getEventDisplayEnd(ev);
               return `<button type="button" class="agenda-item w-full text-left flex gap-3 rounded-xl bg-white border border-slate-200 p-3 shadow-2xs hover:border-slate-300" style="border-left:4px solid ${t.hex};${t.key === 'Other' ? `background:${t.surface};border-color:${t.border}` : ''}" data-ev-id="${escapeHtml(ev.id)}">
-                <div class="w-14 shrink-0 text-xs font-black text-slate-700 leading-tight">${ev.allDay ? '全日' : `${escapeHtml(ev.startTime)}<br><span class="text-slate-400 font-bold">${escapeHtml(ev.endTime)}</span>`}</div>
+                <div class="w-14 shrink-0 text-xs font-black text-slate-700 leading-tight">${ev.allDay ? '全日' : `${escapeHtml(ev.startTime)}<br><span class="text-slate-400 font-bold">${escapeHtml(end?.time || ev.endTime || '未提供結束時間')}${end?.defaulted ? '（預設45分鐘）' : ''}</span>`}</div>
                 <div class="min-w-0 flex-1">
                   <div class="font-extrabold text-slate-900 text-sm leading-snug break-words">${escapeHtml(ev.title)}</div>
                   <div class="mt-1 flex flex-wrap gap-1 text-[10px] font-black">
