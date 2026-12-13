@@ -863,9 +863,12 @@
   <!-- MODAL: AI 月度時間表匯入日曆（與 辨識分開，避免混寫資料） -->
   <div id="modal-ai-calendar-import" role="dialog" aria-modal="true" aria-label="AI 截圖加行程" class="modal-backdrop fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[145] hidden flex items-center justify-center p-3 sm:p-4">
     <div class="modal-dialog bg-white rounded-3xl shadow-2xl max-w-4xl w-full max-h-[94vh] flex flex-col overflow-hidden border border-slate-200">
-      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-emerald-50/70 shrink-0">
-        <div class="flex items-center gap-2.5"><div class="p-2 bg-emerald-100 text-emerald-700 rounded-xl"><i data-lucide="calendar-plus" class="w-5 h-5"></i></div><div><h3 class="text-sm sm:text-base font-black text-slate-900">AI 截圖加行程</h3><p class="text-xs text-slate-500">貼上活動海報或時間表 → AI 辨識 → 核對資料 → 確認加入日程</p></div></div>
-        <button id="btn-close-ai-calendar-import" type="button" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-white transition cursor-pointer" aria-label="關閉"><i data-lucide="x" class="w-4 h-4"></i></button>
+      <div class="px-5 py-4 border-b border-slate-200 flex items-start sm:items-center justify-between gap-3 bg-emerald-50/70 shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0"><div class="p-2 bg-emerald-100 text-emerald-700 rounded-xl shrink-0"><i data-lucide="calendar-plus" class="w-5 h-5"></i></div><div class="min-w-0"><h3 class="text-sm sm:text-base font-black text-slate-900">AI 截圖加行程</h3><p class="text-xs text-slate-500">貼上活動海報或時間表 → AI 辨識 → 核對資料 → 確認加入日程</p></div></div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-ai-calendar-header-key" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-emerald-200 bg-white hover:bg-emerald-100 text-emerald-700 text-xs font-bold whitespace-nowrap transition disabled:opacity-50 disabled:cursor-not-allowed" title="設定 AI API Key、Base URL 及模型" aria-label="設定 AI Key"><i data-lucide="key-round" class="w-3.5 h-3.5" aria-hidden="true"></i><span>AI Key</span></button>
+          <button id="btn-close-ai-calendar-import" type="button" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-white transition cursor-pointer" aria-label="關閉"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
       </div>
       <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 text-xs">
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-3">
@@ -5270,9 +5273,12 @@
     aiCalendarDropzone?.addEventListener('click', () => aiCalendarFileInput?.click());
     aiCalendarDropzone?.addEventListener('dragover', event => event.preventDefault());
     aiCalendarDropzone?.addEventListener('drop', event => { event.preventDefault(); handleAiCalendarImage(event.dataTransfer?.files?.[0]); });
-    document.getElementById('btn-ai-calendar-settings')?.addEventListener('click', () => {
+    function openAiCalendarSettings() {
       document.getElementById('btn-top-ai-settings')?.click();
       document.getElementById('modal-ai-settings')?.style.setProperty('z-index', '150');
+    }
+    ['btn-ai-calendar-settings', 'btn-ai-calendar-header-key'].forEach(id => {
+      document.getElementById(id)?.addEventListener('click', openAiCalendarSettings);
     });
     document.addEventListener('keydown', event => {
       if (event.key !== 'Escape') return;
@@ -5405,7 +5411,7 @@
       const apiKey = appStorage.getItem('wc_custom_ai_apikey') || '';
       const baseUrl = (appStorage.getItem('wc_custom_ai_baseurl') || 'https://api.volink.org/v1').trim().replace(/\/+$/, '');
       const model = (appStorage.getItem('wc_custom_ai_model') || 'gemini-2.5-flash').trim();
-      if (!apiKey) { setAiCalendarError('未找到 AI API Key。請先到右上角「AI 設定」填入 API Key 並儲存，再進行辨識。'); return; }
+      if (!apiKey) { setAiCalendarError('未找到 AI API Key。請先按此視窗右上角「AI Key」填入 API Key 並儲存，再進行辨識。'); return; }
 
       setAiCalendarError('');
       aiCalendarRecognizing = true;
