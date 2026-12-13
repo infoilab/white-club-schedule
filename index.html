@@ -5209,10 +5209,45 @@
       safeCreateIcons();
     }
 
-    function closeAiCalendarImportModal() {
-      if (aiCalendarImporting || aiCalendarRecognizing) return;
+    function resetAiCalendarImportDraft() {
+      if (aiCalendarImporting || aiCalendarRecognizing || aiCalendarRows.some(row => row._importUncertain)) return false;
       aiCalendarImageVersion++;
       aiCalendarReadPending = false;
+      aiCalendarImageDataUrl = '';
+      aiCalendarImageName = '';
+      aiCalendarRows = [];
+      aiCalendarFreshEvents = null;
+      if (aiCalendarFileInput) aiCalendarFileInput.value = '';
+      aiCalendarPreview?.classList.add('hidden');
+      aiCalendarThumbnail?.removeAttribute('src');
+      if (aiCalendarFileName) aiCalendarFileName.textContent = '';
+      aiCalendarResults?.classList.add('hidden');
+      aiCalendarResultList?.replaceChildren();
+      const count = document.getElementById('ai-calendar-result-count');
+      if (count) count.textContent = '0';
+      const summary = document.getElementById('ai-calendar-dedupe-summary');
+      if (summary) summary.textContent = '重複項目會標示並預設略過';
+      const month = document.getElementById('ai-calendar-target-month');
+      if (month) month.value = currentCalendarMonthForAiImport();
+      const floor = document.getElementById('ai-calendar-target-floor');
+      if (floor) floor.value = DEFAULT_VENUE;
+      const type = document.getElementById('ai-calendar-target-type');
+      if (type) type.value = 'Auto';
+      if (aiCalendarAnalyzeText) aiCalendarAnalyzeText.textContent = 'AI 辨識圖片';
+      if (aiCalendarConfirmBtn) aiCalendarConfirmBtn.disabled = true;
+      const content = aiCalendarModal?.querySelector('.overflow-y-auto');
+      if (content) content.scrollTop = 0;
+      setAiCalendarError('');
+      updateAiCalendarSetupStatus();
+      return true;
+    }
+
+    function closeAiCalendarImportModal() {
+      if (aiCalendarImporting || aiCalendarRecognizing) return;
+      if (!resetAiCalendarImportDraft()) {
+        aiCalendarImageVersion++;
+        aiCalendarReadPending = false;
+      }
       aiCalendarModal?.classList.add('hidden');
     }
 
@@ -5709,6 +5744,7 @@
       const busyKey = beginBusy('正在重新讀取日曆及檢查重複活動…');
       const generation = cloudAuthGeneration, user = cloudUser;
       let saved = 0, skipped = 0, uncertain = 0;
+      let completed = false;
       try {
         const existing = await readAiCalendarFeedSnapshot();
         aiCalendarFreshEvents = existing;
@@ -5733,15 +5769,17 @@
             break;
           } finally { clearTimeout(timeout); }
         }
+        completed = !aiCalendarRows.some(row => row._importUncertain) && selected.every(row => row._importSaved || row._duplicateKind?.startsWith('exact'));
         if (!uncertain) showToast(`已成功寫入 ${saved} 項${ILAB_TEST_MODE ? '本機測試日曆' : ' Google Calendar'}，略過 ${skipped} 項重複活動。`);
       } catch (error) { setAiCalendarError(error.message || '匯入未完成，草稿已保留。'); }
       finally {
         if (saved || uncertain) {
           try { await fetchCalendarFeed(true, true); renderCurrentView(); }
-          catch (_) { setAiCalendarError(`已確認寫入 ${saved} 項，但畫面更新未完成；請重新整理日曆，勿重送已成功項目。`); }
+          catch (_) { completed = false; setAiCalendarError(`已確認寫入 ${saved} 項，但畫面更新未完成；請重新整理日曆，勿重送已成功項目。`); }
         }
         aiCalendarImporting = false;
         endBusy(busyKey);
+        if (completed) resetAiCalendarImportDraft();
         lockAiCalendarControls(false);
         updateAiCalendarSetupStatus();
       }

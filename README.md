@@ -121,6 +121,8 @@ node scripts/test-course-naming.cjs
 
 辨識只建立記憶體草稿，完整日期保留原年月日；日數才按所選月份補齊。結果可逐項修改日期、名稱、時間、六種現有類型及多選場地。缺少結束時間預填 90 分鐘並提示；不確定／低信心提示保留。跨午夜及全日活動請走原「新增活動」。按「確認並寫入日曆」後才由現有 `sendCalendarWrite` 的單堂 `create` 路徑寫入 Google Calendar，保留 community 指定帳戶／更表就緒及 token 檢查，不用舊 browser Calendar token，也不寫入本機 eventsData。
 
+依使用者最新要求，全部本次選取項目確認写入或略過完全重複、並更新畫面後自動重置 AI 截圖：清空圖片／檔名、結果／選取、錯誤及重複快照，月份／場地／類型回到預設。普通關閉／取消截圖視窗亦重置；AI 設定視窗開關及儲存仍保留草稿。重置只影響本次 UI 記憶體，完全不更動 API Key／Base URL／模型儲存、已建立日曆活動或更表。部分失敗、結果不明及畫面刷新失敗不自動重置；未確認寫入的草稿關閉後仍保留，避免重複提交。遲回應 FileReader 透過版本失效，不可恢復已重置的圖片。
+
 確認前獨立讀取 no-store、refresh=1 的公開 Feed，避免既有輪詢排隊提早返回而誤稱已刷新。完全相同日期、正規化名稱及開始時間略過；疑似重複預設不選，重新讀取才發現的疑似重複亦須再次核對。每項單獨建立，最多60項，不將不同活動誤建為系列。成功項目鎖定不重送；失敗／回應不明保留結果並停止其餘提交，核對 Google Calendar 後才可明確重新允許該項。Feed 窗口以現有資料橋範圍為準（62日前至300日後），並非全歷史或跨裝置原子去重；網路斷線不能保证服務端沒有寫入。
 
-新增 `node scripts/test-ai-calendar-import.cjs` 執行19組完全離線 DOM／真實 writer 與設定視窗路徑測試，涵蓋新 AI Key 入口、圖片草稿保留、共用設定儲存與忙碌鎖。`node scripts/test-ai-calendar-layout.cjs` 使用外部 harness 的 Playwright、Chromium及 `vendor/tailwind-3.4.17.js` 檢查五個寬度的版面及 AI Key 開關設定互動；所有服務請求攔截在 .invalid fixture。未修改 Apps Script 第11版來源／部署、Firebase設定、原Vercel網站或廣告Dashboard，亦未使用正式活動／更表進行增刪改測試。
+新增 `node scripts/test-ai-calendar-import.cjs` 執行23組完全離線 DOM／真實 writer 與設定視窗路徑測試，涵蓋新 AI Key 入口、設定開關的圖片草稿保留、共用設定儲存、忙碌鎖、成功／完全重複後重置、關閉重開、正式活動及 API 保留，以及部分失敗／結果不明／刷新失敗不自動重置。`node scripts/test-ai-calendar-layout.cjs` 使用外部 harness 的 Playwright、Chromium及 `vendor/tailwind-3.4.17.js` 檢查五個寬度的版面、AI Key 開關設定及截圖關閉後重置互動；所有服務請求攔截在 .invalid fixture。未修改 Apps Script 第11版來源／部署、Firebase設定、原Vercel網站或廣告Dashboard，亦未使用正式活動／更表進行增刪改測試。

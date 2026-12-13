@@ -51,8 +51,9 @@ window.getAiLayoutDraft=()=>JSON.stringify(aiCalendarRows);
    const before=await page.evaluate(()=>window.getAiLayoutDraft());await page.locator('#btn-ai-calendar-header-key').click();assert.ok(await page.locator('#modal-ai-settings').isVisible());
    assert.equal(await page.locator('#modal-ai-settings').evaluate(el=>getComputedStyle(el).zIndex),'150');await page.locator('#btn-close-ai-settings').click();
    assert.ok(await page.locator('#modal-ai-calendar-import').isVisible());assert.equal(await page.evaluate(()=>window.getAiLayoutDraft()),before);
-   await page.locator('#btn-close-ai-calendar-import').click();assert.ok(await page.locator('#modal-ai-calendar-import').evaluate(el=>el.classList.contains('hidden')));await page.close();
-   console.log(`PASS ${width}px: top-right AI Key opens settings, preserves draft; modal, all fields and close fit`);
+   await page.locator('#btn-close-ai-calendar-import').click();assert.ok(await page.locator('#modal-ai-calendar-import').evaluate(el=>el.classList.contains('hidden')));
+   await button.click();assert.equal(await page.evaluate(()=>window.getAiLayoutDraft()),'[]');assert.ok(!(await page.locator('#ai-calendar-results').isVisible()));await page.close();
+   console.log(`PASS ${width}px: AI Key preserves draft; screenshot close/reopen resets draft; modal and fields fit`);
   }
   assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);console.log('Five viewport checks passed; zero page errors; zero live API/service requests.');
  }finally{fs.writeFileSync('/tmp/whiteclub-ai-layout.json',JSON.stringify({records,errors,blocked},null,2));await browser.close();}
