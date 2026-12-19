@@ -17,6 +17,8 @@ const normalizeFeed = between('    function normalizeFeedEvents(', '    function
 const settings = between('    // ==================== VOLINK AI 參數管理', "    document.getElementById('select-model-preset')");
 const clone = x => JSON.parse(JSON.stringify(x));
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+// Signature-valid dummy fixture; pixel decoding is deliberately mocked offline.
+const OFFLINE_IMAGE = 'data:image/png;base64,' + Buffer.from('\x89PNG\r\n\x1a\nOFFLINE', 'latin1').toString('base64');
 const tests=[];
 const test=(label,fn)=>tests.push({label,fn});
 function setup() {
@@ -24,6 +26,18 @@ function setup() {
   const w=dom.window, requests=[], writes=[], toasts=[], state={ feed:[], ai:[], refreshes:0, tokenReads:0 };
   state.storage=new Map(Object.entries({wc_custom_ai_apikey:'OFFLINE_KEY',wc_custom_ai_baseurl:'https://ai-provider.invalid/v1',wc_custom_ai_model:'offline-vision'}));
   Object.assign(w, {
+    OFFLINE_IMAGE,
+    FileReader:class {
+      readAsDataURL() { w.setTimeout(()=>{this.result=OFFLINE_IMAGE;this.onload?.();},0); }
+      abort() { this.onabort?.(); }
+    },
+    Image:class {
+      constructor() { this.naturalWidth=1080;this.naturalHeight=1350; }
+      set src(value) { this._src=value;w.setTimeout(()=>this.onload?.(),0); }
+      get src() { return this._src; }
+      async decode() { await tick();state.imageDecodes=(state.imageDecodes||0)+1;if(state.imageDecodeHook)await state.imageDecodeHook(); }
+      removeAttribute(name) { if(name==='src')this._src=''; }
+    },
     FEED_MODE:true, FORMAL_FEED:true, ILAB_TEST_MODE:false, cloudSyncReady:true, cloudAuthGeneration:1, cloudAuthRejected:false,
     FIREBASE_OWNER_EMAIL:'community@whiteclub.co', ACTIVE_FEED_URL:'https://calendar-bridge.invalid/exec',
     cloudUser:{ email:'community@whiteclub.co',emailVerified:true,getIdToken:async()=>{state.tokenReads++; return 'OFFLINE_TOKEN';} },
@@ -63,6 +77,8 @@ function setup() {
     Object.defineProperty(window, 'aiCalendarImageDataUrl', { get: () => aiCalendarImageDataUrl, set: value => { aiCalendarImageDataUrl = value; } });
     Object.defineProperty(window, 'aiCalendarImageName', { get: () => aiCalendarImageName, set: value => { aiCalendarImageName = value; } });
     Object.defineProperty(window, 'aiCalendarFreshEvents', { get: () => aiCalendarFreshEvents });
+    Object.defineProperty(window, 'aiCalendarReadPending', { get: () => aiCalendarReadPending, set: value => { aiCalendarReadPending = value; } });
+    Object.defineProperty(window, 'aiCalendarImageVersion', { get: () => aiCalendarImageVersion, set: value => { aiCalendarImageVersion = value; } });
   `);
   const run=code=>w.eval(code), get=id=>w.document.getElementById(id);
   get('btn-open-ai-calendar-import').click();
@@ -70,7 +86,8 @@ function setup() {
   const row=(title='Workshop',extra={})=>({title,date:'2026-12-15',startTime:'19:00',endTime:'20:30',type:'Event',venues:['2F'],include:true,confidence:'high',notes:'',...extra});
   const submit=async()=>{get('btn-confirm-ai-calendar-import').click();for(let i=0;i<8;i++) await tick();};
   const result=()=>clone(run('aiCalendarRows'));
-  return {dom,w,run,get,seed,row,submit,result,state,requests,writes,toasts,close:()=>dom.window.close()};
+  const waitForImage=async()=>{for(let i=0;i<8&&w.aiCalendarReadPending;i++)await tick();assert.equal(w.aiCalendarReadPending,false,'Image read/decode must settle promptly');};
+  return {dom,w,run,get,seed,row,submit,result,waitForImage,state,requests,writes,toasts,close:()=>dom.window.close()};
 }
 test('Visible top-right entry is allowed on Feed calendars, excluded from roster; six types and explicit rooms',async()=>{
  const h=setup();assert.match(html,/aiCalendarBtn\.classList\.toggle\('hidden', !isCalendarView\)/);
@@ -81,15 +98,14 @@ test('Visible top-right entry is allowed on Feed calendars, excluded from roster
 test('Header AI Key beside close and inline settings both open the same topmost settings without losing image or edited draft',async()=>{
  const h=setup();assert.equal(h.get('btn-ai-calendar-header-key').parentElement,h.get('btn-close-ai-calendar-import').parentElement);
  assert.equal(h.get('btn-ai-calendar-header-key').textContent.trim(),'AI Key');
- h.w.FileReader=class{readAsDataURL(){this.onload({target:{result:'data:image/png;base64,OFFLINE'}});}};
- h.run("handleAiCalendarImage({name:'schedule.png',type:'image/png',size:1})");h.get('ai-calendar-target-month').value='2027-01';
+ await h.run("handleAiCalendarImage({name:'schedule.png',type:'image/png',size:1})");assert.equal(h.state.imageDecodes,1);h.get('ai-calendar-target-month').value='2027-01';
  h.seed([h.row('已修改活動',{include:false,venues:['1S','2F']})]);const before=h.result();
  for(const [trigger,exit] of [['btn-ai-calendar-header-key','btn-close-ai-settings'],['btn-ai-calendar-settings','btn-cancel-ai-settings'],['btn-ai-calendar-header-key','Escape']]){
   h.get(trigger).click();assert.ok(!h.get('modal-ai-settings').classList.contains('hidden'));assert.equal(h.get('modal-ai-settings').style.zIndex,'150');
   assert.equal(h.get('cfg-ai-apikey').value,'OFFLINE_KEY');assert.equal(h.get('cfg-ai-model').value,'offline-vision');
   if(exit==='Escape')h.w.document.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Escape'}));else h.get(exit).click();
   assert.ok(h.get('modal-ai-settings').classList.contains('hidden'));assert.ok(!h.get('modal-ai-calendar-import').classList.contains('hidden'));
-  assert.equal(h.run('aiCalendarImageDataUrl'),'data:image/png;base64,OFFLINE');assert.equal(h.get('ai-calendar-file-name').textContent,'schedule.png');
+  assert.equal(h.run('aiCalendarImageDataUrl'),OFFLINE_IMAGE);assert.equal(h.get('ai-calendar-file-name').textContent,'schedule.png');
   assert.ok(!h.get('ai-calendar-image-preview').classList.contains('hidden'));assert.equal(h.get('ai-calendar-target-month').value,'2027-01');assert.deepEqual(h.result(),before);
  }
  assert.equal(h.requests.length,0);assert.equal(h.writes.length,0);h.close();
@@ -111,7 +127,7 @@ test('Full dates retain year/month; day-only defaults, leap dates and clock pars
 });
 test('AI recognition sends image to configured provider only, produces editable draft, never creates Calendar automatically',async()=>{
  const h=setup();h.state.ai=[{title:'單張海報',date:'2027-01-05',startTime:'19:00',endTime:'',type:'Course',venues:['1B'],confidence:'low',notes:'名稱請核對'}];
- h.run("aiCalendarImageDataUrl='data:image/png;base64,OFFLINE';");await h.run('startAiCalendarRecognition()');
+ h.run('aiCalendarImageDataUrl=OFFLINE_IMAGE;');await h.run('startAiCalendarRecognition()');
  assert.equal(h.writes.length,0);assert.equal(h.requests.length,2);assert.match(h.requests[1].url,/calendar-bridge/);assert.equal(h.requests[1].options.cache,'no-store');
  const body=JSON.parse(h.requests[0].options.body);assert.equal(body.model,'offline-vision');assert.equal(body.messages[0].content[1].type,'image_url');
  const rows=h.result();assert.equal(rows[0].date,'2027-01-05');assert.equal(rows[0].endTime,'20:30');assert.equal(rows[0].inferredEndTime,true);assert.deepEqual(rows[0].venues,['1B']);
@@ -126,8 +142,8 @@ test('Actual confirmation calls existing authenticated create route, one session
  assert.deepEqual(h.result(),[]);await h.submit();assert.equal(h.writes.length,2);h.close();
 });
 test('Completed import resets image, rows, defaults and errors but retains AI settings and Calendar events',async()=>{
- const h=setup(),storage=[...h.state.storage];h.w.FileReader=class{readAsDataURL(){this.onload({target:{result:'data:image/png;base64,OFFLINE'}});}};
- h.run("handleAiCalendarImage({name:'schedule.png',type:'image/png',size:1})");h.get('ai-calendar-target-month').value='2027-01';h.get('ai-calendar-target-floor').value='1S';h.get('ai-calendar-target-type').value='Course';
+ const h=setup(),storage=[...h.state.storage];
+ await h.run("handleAiCalendarImage({name:'schedule.png',type:'image/png',size:1})");h.get('ai-calendar-target-month').value='2027-01';h.get('ai-calendar-target-floor').value='1S';h.get('ai-calendar-target-type').value='Course';
  h.seed([h.row('成功甲'),h.row('成功乙',{date:'2026-12-16'}),h.row('不選取',{include:false})]);await h.submit();
  assert.equal(h.writes.length,2);assert.equal(h.state.feed.length,2);assert.deepEqual(h.result(),[]);assert.equal(h.run('aiCalendarImageDataUrl'),'');assert.equal(h.run('aiCalendarImageName'),'');assert.equal(h.run('aiCalendarFreshEvents'),null);
  assert.equal(h.get('ai-calendar-thumbnail').getAttribute('src'),null);assert.equal(h.get('ai-calendar-file-name').textContent,'');assert.equal(h.get('ai-calendar-result-list').children.length,0);assert.equal(h.get('ai-calendar-result-count').textContent,'0');
@@ -137,20 +153,20 @@ test('Completed import resets image, rows, defaults and errors but retains AI se
 });
 test('Closing screenshot modal clears its draft and stale completed rows; reopening keeps API ready',async()=>{
  for(const exit of ['btn-close-ai-calendar-import','btn-cancel-ai-calendar-import','Escape']){
-  const h=setup();h.run("aiCalendarImageDataUrl='data:image/png;base64,OFFLINE';aiCalendarImageName='old.png';");h.seed([h.row('舊結果',{_importSaved:true,include:false})]);h.get('ai-calendar-target-month').value='2027-01';
+  const h=setup();h.run("aiCalendarImageDataUrl=OFFLINE_IMAGE;aiCalendarImageName='old.png';");h.seed([h.row('舊結果',{_importSaved:true,include:false})]);h.get('ai-calendar-target-month').value='2027-01';
   if(exit==='Escape')h.w.document.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Escape'}));else h.get(exit).click();
   assert.ok(h.get('modal-ai-calendar-import').classList.contains('hidden'));h.get('btn-open-ai-calendar-import').click();assert.deepEqual(h.result(),[]);assert.equal(h.run('aiCalendarImageDataUrl'),'');assert.equal(h.get('ai-calendar-target-month').value,'2026-12');
   assert.match(h.get('ai-calendar-setup-status').textContent,/AI API 已設定/);assert.equal(h.state.storage.get('wc_custom_ai_apikey'),'OFFLINE_KEY');assert.equal(h.writes.length,0);h.close();
  }
 });
 test('All selected rows found in fresh Feed reset without creating or deleting any Calendar event',async()=>{
- const h=setup();h.seed([h.row('已存在')]);h.run("aiCalendarImageDataUrl='data:image/png;base64,OFFLINE';");h.state.feed=[{id:'existing',title:'已存在',date:'2026-12-15',startTime:'19:00',endTime:'20:30'}];const before=clone(h.state.feed);await h.submit();
+ const h=setup();h.seed([h.row('已存在')]);h.run('aiCalendarImageDataUrl=OFFLINE_IMAGE;');h.state.feed=[{id:'existing',title:'已存在',date:'2026-12-15',startTime:'19:00',endTime:'20:30'}];const before=clone(h.state.feed);await h.submit();
  assert.equal(h.writes.length,0);assert.deepEqual(h.state.feed,before);assert.deepEqual(h.result(),[]);assert.equal(h.run('aiCalendarImageDataUrl'),'');assert.equal(h.state.storage.get('wc_custom_ai_apikey'),'OFFLINE_KEY');h.close();
 });
 test('Partial or uncertain import stays intact across close; post-write refresh error does not auto-reset',async()=>{
- const h=setup();h.seed([h.row('成功'),h.row('未確認'),h.row('未提交')]);h.run("aiCalendarImageDataUrl='data:image/png;base64,OFFLINE';");h.state.writeHook=(payload,n)=>{if(n===2)throw Error('offline interrupted');return {ok:true,json:async()=>({ok:true,event:{id:'saved'}})};};await h.submit();
- const before=h.result();assert.equal(before[0]._importSaved,true);assert.equal(before[1]._importUncertain,true);h.get('btn-close-ai-calendar-import').click();h.get('btn-open-ai-calendar-import').click();assert.deepEqual(h.result(),before);assert.equal(h.run('aiCalendarImageDataUrl'),'data:image/png;base64,OFFLINE');assert.equal(h.writes.length,2);h.close();
- const b=setup();b.seed([b.row('已寫入但未刷新')]);b.run("aiCalendarImageDataUrl='data:image/png;base64,OFFLINE';");b.w.fetchCalendarFeed=async()=>{throw Error('offline refresh');};await b.submit();assert.equal(b.writes.length,1);assert.equal(b.result()[0]._importSaved,true);assert.equal(b.run('aiCalendarImageDataUrl'),'data:image/png;base64,OFFLINE');assert.match(b.get('ai-calendar-error').textContent,/畫面更新未完成/);b.close();
+ const h=setup();h.seed([h.row('成功'),h.row('未確認'),h.row('未提交')]);h.run('aiCalendarImageDataUrl=OFFLINE_IMAGE;');h.state.writeHook=(payload,n)=>{if(n===2)throw Error('offline interrupted');return {ok:true,json:async()=>({ok:true,event:{id:'saved'}})};};await h.submit();
+ const before=h.result();assert.equal(before[0]._importSaved,true);assert.equal(before[1]._importUncertain,true);h.get('btn-close-ai-calendar-import').click();h.get('btn-open-ai-calendar-import').click();assert.deepEqual(h.result(),before);assert.equal(h.run('aiCalendarImageDataUrl'),OFFLINE_IMAGE);assert.equal(h.writes.length,2);h.close();
+ const b=setup();b.seed([b.row('已寫入但未刷新')]);b.run('aiCalendarImageDataUrl=OFFLINE_IMAGE;');b.w.fetchCalendarFeed=async()=>{throw Error('offline refresh');};await b.submit();assert.equal(b.writes.length,1);assert.equal(b.result()[0]._importSaved,true);assert.equal(b.run('aiCalendarImageDataUrl'),OFFLINE_IMAGE);assert.match(b.get('ai-calendar-error').textContent,/畫面更新未完成/);b.close();
 });
 test('Unauthenticated, wrong-account and roster-not-ready confirmations fail closed with draft retained',async()=>{
  for(const mode of ['loggedout','wrong','notready']) {const h=setup();h.seed([h.row()]);if(mode==='loggedout')h.w.cloudUser=null;else if(mode==='wrong')h.w.cloudUser.email='wrong@example.invalid';else h.w.cloudSyncReady=false;
@@ -176,22 +192,26 @@ test('Auth change while ID token resolves sends no Calendar POST and preserves u
  const h=setup();h.seed([h.row()]);h.w.cloudUser.getIdToken=async()=>{h.w.cloudAuthGeneration++;return 'OFFLINE_TOKEN';};await h.submit();assert.equal(h.writes.length,0);assert.equal(h.result()[0]._importUncertain,true);h.close();
 });
 test('AI busy locks close, image replacement and confirmation; cancellation before file read ignores stale result',async()=>{
- const h=setup();let resolve;h.state.aiHook=()=>new Promise(r=>{resolve=r;});h.run("aiCalendarImageDataUrl='data:image/png;base64,OFFLINE';");const promise=h.run('startAiCalendarRecognition()');await tick();
+ const h=setup();let resolve;h.state.aiHook=()=>new Promise(r=>{resolve=r;});h.run('aiCalendarImageDataUrl=OFFLINE_IMAGE;');const promise=h.run('startAiCalendarRecognition()');await tick();
  assert.equal(h.get('btn-close-ai-calendar-import').disabled,true);h.run('closeAiCalendarImportModal()');assert.ok(!h.get('modal-ai-calendar-import').classList.contains('hidden'));assert.equal(h.get('btn-confirm-ai-calendar-import').disabled,true);
  assert.equal(h.get('btn-ai-calendar-header-key').disabled,true);h.get('btn-ai-calendar-header-key').click();assert.ok(h.get('modal-ai-settings').classList.contains('hidden'));
  resolve({ok:true,status:200,text:async()=>JSON.stringify({choices:[{message:{content:'[]'}}]})});await promise;assert.equal(h.get('btn-close-ai-calendar-import').disabled,false);assert.equal(h.get('btn-ai-calendar-header-key').disabled,false);h.close();
  const b=setup();let reader;b.w.FileReader=class{constructor(){reader=this;}readAsDataURL(){}};
- b.run("handleAiCalendarImage({name:'a.png',type:'image/png',size:1})");b.run('closeAiCalendarImportModal()');reader.onload({target:{result:'data:image/png;base64,OLD'}});assert.equal(b.run('aiCalendarImageDataUrl'),'');b.close();
+ const read=b.run("handleAiCalendarImage({name:'a.png',type:'image/png',size:1})");assert.equal(b.w.aiCalendarReadPending,true);const version=b.w.aiCalendarImageVersion;
+ b.run('closeAiCalendarImportModal()');assert.ok(b.w.aiCalendarImageVersion>version);assert.equal(b.w.aiCalendarReadPending,false);
+ reader.result=OFFLINE_IMAGE;reader.onload();await read;assert.equal(b.run('aiCalendarImageDataUrl'),'');assert.equal(b.run('aiCalendarImageName'),'');assert.equal(b.state.imageDecodes||0,0);
+ assert.equal(b.get('ai-calendar-thumbnail').getAttribute('src'),null);assert.ok(b.get('ai-calendar-image-preview').classList.contains('hidden'));assert.ok(b.get('modal-ai-calendar-import').classList.contains('hidden'));b.close();
 });
 test('Upload/paste accept valid image only; clipboard text ignored; oversized or unsupported image rejected',async()=>{
- const h=setup();h.run("handleAiCalendarImage({name:'a.svg',type:'image/svg+xml',size:1})");assert.match(h.get('ai-calendar-error').textContent,/PNG/);
- h.run("handleAiCalendarImage({name:'a.png',type:'image/png',size:16000000})");assert.match(h.get('ai-calendar-error').textContent,/15 MB/);
+ const h=setup();await h.run("handleAiCalendarImage({name:'a.svg',type:'image/svg+xml',size:1})");assert.match(h.get('ai-calendar-error').textContent,/PNG/);
+ await h.run("handleAiCalendarImage({name:'a.png',type:'image/png',size:16000000})");assert.match(h.get('ai-calendar-error').textContent,/15 MB/);
  let reader;h.w.FileReader=class{constructor(){reader=this;}readAsDataURL(){}};
+ const textPaste=new h.w.Event('paste',{cancelable:true});Object.defineProperty(textPaste,'clipboardData',{value:{items:[{type:'text/plain',getAsFile:()=>{throw Error('Clipboard text is not an image');}}]}});h.w.dispatchEvent(textPaste);assert.equal(textPaste.defaultPrevented,false);assert.equal(reader,undefined);
  const paste=new h.w.Event('paste',{cancelable:true});Object.defineProperty(paste,'clipboardData',{value:{items:[{type:'image/png',getAsFile:()=>({name:'clip.png',type:'image/png',size:1})}]}});h.w.dispatchEvent(paste);assert.equal(paste.defaultPrevented,true);
- reader.onload({target:{result:'data:image/png;base64,CLIP'}});assert.equal(h.get('ai-calendar-file-name').textContent,'clip.png');assert.equal(h.get('ai-calendar-thumbnail').getAttribute('src'),'data:image/png;base64,CLIP');h.close();
+ reader.result=OFFLINE_IMAGE;reader.onload();await h.waitForImage();assert.equal(h.state.imageDecodes,1);assert.equal(h.get('ai-calendar-file-name').textContent,'clip.png');assert.equal(h.get('ai-calendar-thumbnail').getAttribute('src'),OFFLINE_IMAGE);h.close();
 });
 test('Unknown create cannot be discarded by replacing an image',async()=>{
- const h=setup();h.seed([h.row('未知寫入',{_importUncertain:true,include:false})]);h.run("handleAiCalendarImage({name:'again.png',type:'image/png',size:1})");
+ const h=setup();h.seed([h.row('未知寫入',{_importUncertain:true,include:false})]);await h.run("handleAiCalendarImage({name:'again.png',type:'image/png',size:1})");
  assert.equal(h.result()[0]._importUncertain,true);assert.match(h.get('ai-calendar-error').textContent,/不可換圖/);assert.equal(h.run('aiCalendarImageDataUrl'),'');h.close();
 });
 test('A successful empty fresh snapshot supersedes deleted stale cached duplicates',async()=>{
@@ -201,13 +221,16 @@ test('A successful empty fresh snapshot supersedes deleted stale cached duplicat
  assert.equal(freshKind,'none');assert.equal(h.writes.length,1);assert.deepEqual(h.result(),[]);h.close();
 });
 test('Nonempty invalid AI end time is not converted into a valid guessed duration',async()=>{
- const h=setup();h.state.ai=[{title:'錯誤時段',date:'2026-12-15',startTime:'19:00',endTime:'25:00',type:'Event'}];h.run("aiCalendarImageDataUrl='data:image/png;base64,OFFLINE';");await h.run('startAiCalendarRecognition()');
+ const h=setup();h.state.ai=[{title:'錯誤時段',date:'2026-12-15',startTime:'19:00',endTime:'25:00',type:'Event'}];h.run('aiCalendarImageDataUrl=OFFLINE_IMAGE;');await h.run('startAiCalendarRecognition()');
  const row=h.result()[0];assert.equal(row.endTime,'');assert.equal(row.inferredEndTime,false);assert.equal(row.invalidEndTime,true);assert.equal(row._duplicateKind,'incomplete');assert.match(row.notes,/結束時間無效/);await h.submit();assert.equal(h.writes.length,0);h.close();
 });
 test('Replacement file read failure clears old ready thumbnail and filename',async()=>{
- const h=setup();h.get('ai-calendar-image-preview').classList.remove('hidden');h.get('ai-calendar-file-name').textContent='old.png';h.get('ai-calendar-thumbnail').src='data:image/png;base64,OLD';let reader;
- h.w.FileReader=class{constructor(){reader=this;}readAsDataURL(){}};h.run("handleAiCalendarImage({name:'new.png',type:'image/png',size:1})");reader.onerror();
- assert.equal(h.get('ai-calendar-file-name').textContent,'');assert.ok(h.get('ai-calendar-image-preview').classList.contains('hidden'));assert.equal(h.get('ai-calendar-thumbnail').getAttribute('src'),null);h.close();
+ const h=setup();await h.run("handleAiCalendarImage({name:'old.png',type:'image/png',size:1})");assert.equal(h.w.aiCalendarImageDataUrl,OFFLINE_IMAGE);let reader;
+ h.w.FileReader=class{constructor(){reader=this;}readAsDataURL(){}};const read=h.run("handleAiCalendarImage({name:'new.png',type:'image/png',size:1})");assert.equal(h.w.aiCalendarReadPending,true);reader.onerror();await read;
+ assert.equal(h.get('ai-calendar-file-name').textContent,'');assert.ok(h.get('ai-calendar-image-preview').classList.contains('hidden'));assert.equal(h.get('ai-calendar-thumbnail').getAttribute('src'),null);
+ assert.equal(h.w.aiCalendarReadPending,false);assert.equal(h.w.aiCalendarImageDataUrl,'');assert.equal(h.w.aiCalendarImageName,'');assert.match(h.get('ai-calendar-error').textContent,/讀取圖片失敗/);assert.equal(h.get('btn-ai-calendar-analyze').disabled,false);h.close();
+ const b=setup();await b.run("handleAiCalendarImage({name:'old.png',type:'image/png',size:1})");b.state.imageDecodeHook=()=>{throw Error('offline decode failure');};await b.run("handleAiCalendarImage({name:'broken.png',type:'image/png',size:1})");
+ assert.equal(b.w.aiCalendarReadPending,false);assert.equal(b.w.aiCalendarImageDataUrl,'');assert.equal(b.w.aiCalendarImageName,'');assert.equal(b.get('ai-calendar-file-name').textContent,'');assert.equal(b.get('ai-calendar-thumbnail').getAttribute('src'),null);assert.ok(b.get('ai-calendar-image-preview').classList.contains('hidden'));assert.match(b.get('ai-calendar-error').textContent,/圖片解碼失敗/);assert.equal(b.get('btn-ai-calendar-analyze').disabled,false);assert.equal(b.requests.length,0);b.close();
 });
 test('Escape closes topmost settings without discarding the AI import underneath',async()=>{
  const h=setup();h.get('btn-ai-calendar-header-key').click();

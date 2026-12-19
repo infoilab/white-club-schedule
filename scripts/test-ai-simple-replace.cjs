@@ -95,7 +95,7 @@ const isVisible = element => {
   return true;
 };
 const settle = async () => { for(let i=0;i<12;i++) await tick(); };
-const clickReplace = async (h,index=0) => { replaceAt(h,index).click(); await settle(); };
+const clickReplace = async (h,index=0) => { replaceAt(h,index).click(); await settle(); if (isVisible(h.get('modal-ai-calendar-review'))) { assert.equal(h.writes.length,0,'Review opens before any Calendar write'); h.get('btn-confirm-ai-calendar-review').click(); await settle(); } };
 const recognize = async (h, rows, fresh=h.state.feed) => {
   h.state.ai=clone(rows);
   if (fresh !== null) h.state.readHook=()=>({ok:true,json:async()=>({ok:true,events:clone(fresh)})});
@@ -154,7 +154,7 @@ test('Simplified UI has no manual check-month button or operation dropdown, but 
   assert.equal(h.writes.length,0);
 }));
 
-test('Fresh snapshot supersedes stale display cache and one click automatically updates its unique candidate',()=>withHarness(async h=>{
+test('Fresh snapshot supersedes stale display cache and explicit preview confirmation updates its unique candidate',()=>withHarness(async h=>{
   h.state.feed=[originalEvent('stale-cache',{updated:'stale-version'})];
   const fresh=[originalEvent('fresh-id',{updated:'fresh-version'})];
   await recognize(h,[h.row('品酒體驗'),h.row('另一項已編輯草稿',{notes:'不可丟失',venues:['1S','2F']})],fresh);
@@ -325,6 +325,53 @@ test('Changed or removed target at the button preflight stops all writes and pre
   const before=h.result();await clickReplace(h);assert.equal(h.writes.length,0);keepDraft(h,before);
   assert.match(h.get('ai-calendar-error').textContent,/未提交任何/);
   assert.ok(!h.result()[0].targetId);assert.equal(h.result()[0].operation,'create');
+}));
+
+
+test('Review board clearly separates new drafts and automatic same-month similar events with original details',()=>withHarness(async h=>{
+  await recognize(h,[h.row('品酒體驗'),h.row('全新日本文化活動')],[originalEvent()]);
+  assert.equal(h.get('ai-calendar-new-count').textContent,'1');assert.equal(h.get('ai-calendar-similar-count').textContent,'1');
+  assert.equal(cardAt(h,0).parentElement.id,'ai-calendar-similar-list');assert.equal(cardAt(h,1).parentElement.id,'ai-calendar-new-list');
+  assert.match(cardAt(h).querySelector('.ai-calendar-originals').textContent,/2026-12-02 18:00–19:00/);
+  assert.match(cardAt(h).querySelector('.ai-calendar-originals').textContent,/1\/F 大房/);assert.equal(h.writes.length,0);
+}));
+test('Replacement preview shows old vs new information; return-to-edit and Escape make zero writes',()=>withHarness(async h=>{
+  await recognize(h,[h.row('品酒體驗'),h.row('仍待新增')],[originalEvent()]);const before=h.result();
+  replaceAt(h).click();await settle();assert.ok(isVisible(h.get('modal-ai-calendar-review')));assert.equal(h.writes.length,0);
+  assert.match(h.get('ai-calendar-review-original').textContent,/2026-12-02 18:00–19:00/);
+  assert.match(h.get('ai-calendar-review-draft').textContent,/2026-12-15 19:00–20:30/);
+  assert.match(h.get('ai-calendar-review-warning').textContent,/原 ID 及備註/);assert.equal(h.get('btn-confirm-ai-calendar-import').disabled,true);
+  h.get('btn-cancel-ai-calendar-review').click();await settle();assert.deepEqual(h.result(),before);assert.equal(h.writes.length,0);
+  replaceAt(h).click();await settle();h.w.document.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Escape'}));
+  assert.ok(!isVisible(h.get('modal-ai-calendar-review')));assert.ok(isVisible(h.get('modal-ai-calendar-import')));assert.deepEqual(h.result(),before);assert.equal(h.writes.length,0);
+}));
+test('Individual new button previews before create, preserves other drafts and cannot repeat saved row',()=>withHarness(async h=>{
+  await recognize(h,[h.row('全新活動'),h.row('其他草稿')],[]);const before=h.result();
+  cardAt(h).querySelector('.ai-calendar-add').click();await settle();assert.equal(h.writes.length,0);assert.ok(isVisible(h.get('modal-ai-calendar-review')));
+  assert.match(h.get('ai-calendar-review-original').textContent,/新增一項/);h.get('btn-confirm-ai-calendar-review').click();await settle();
+  assert.equal(h.writes.length,1);assert.equal(h.writes[0].action,'create');keepDraft(h,before);assert.equal(cardAt(h).querySelector('.ai-calendar-add').disabled,true);
+}));
+test('Review snapshots cannot silently write changed draft fields or changed login',()=>withHarness(async h=>{
+  for(const field of ['draft','login']){
+    await recognize(h,[h.row('品酒體驗')],[originalEvent()]);replaceAt(h).click();await settle();assert.equal(h.writes.length,0);
+    if(field==='draft')h.run("aiCalendarRows[0].startTime='19:30'");else h.w.cloudAuthGeneration++;
+    h.get('btn-confirm-ai-calendar-review').click();await settle();assert.equal(h.writes.length,0);assert.match(h.get('ai-calendar-error').textContent,/重新核對確認/);
+  }
+}));
+test('Editing new title/date automatically moves row into or out of the similar review group without writing',()=>withHarness(async h=>{
+  await recognize(h,[h.row('全新活動')],[originalEvent()]);assert.equal(cardAt(h).parentElement.id,'ai-calendar-new-list');
+  let title=cardAt(h).querySelector('.ai-calendar-title');title.value='品酒體驗';title.dispatchEvent(new h.w.Event('input'));
+  assert.equal(cardAt(h).parentElement.id,'ai-calendar-similar-list');assert.equal(h.get('ai-calendar-similar-count').textContent,'1');
+  const date=cardAt(h).querySelector('.ai-calendar-date');date.value='2027-01-15';date.dispatchEvent(new h.w.Event('change'));
+  assert.equal(cardAt(h).parentElement.id,'ai-calendar-new-list');assert.equal(h.writes.length,0);
+}));
+
+test('Long bracketed subjects with small hook differences are review candidates, never silently merged',()=>withHarness(async h=>{
+  const title='【探索海洋】海洋生物與環境的秘密';
+  await recognize(h,[h.row(title)],[originalEvent('subject',{title:'Host-【深度文化】探索海洋生物與環境的秘密'})]);
+  assert.equal(cardAt(h).parentElement.id,'ai-calendar-similar-list');assert.match(cardAt(h).querySelector('.ai-calendar-originals').textContent,/Host-/);assert.equal(h.writes.length,0);
+  h.w.__a='【課堂1】海洋生物與環境的秘密';h.w.__b='【課堂2】海洋生物與環境的秘密';assert.equal(h.run('titlesAreSimilarForDuplicate(__a,__b)'),false);
+  h.w.__a='【咖啡工作坊】生活體驗';h.w.__b='【閱讀沙龍】生活體驗';assert.equal(h.run('titlesAreSimilarForDuplicate(__a,__b)'),false);
 }));
 
 (async()=>{

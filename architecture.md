@@ -17,3 +17,7 @@ AI 截圖同月同名檢查沿用共享 Feed 及 NFKC 名稱正規化，不將�
 AI 呼叫共用 normalizeAiChatUrl/requestAiChat/extractAiTextContent，逾時涵蓋 headers 與 body，HTTP error 只顯示已遮蔽的 JSON 摘要；文字／隨機 Canvas vision probe 分開測試，零 Calendar 寫入。原生 Gemini/Anthropic/Responses 不假裝相容；不搬遷 Key 或建立代理。
 
 2026-12-19 精簡流程：辨識成功後自動取得 fresh Feed，名稱 NFKC／有限編輯距離比對，但有不同明確堂號／期數不判作 OCR 同名。單項 replace button 對唯一候選直接調用 importAiCalendarToFeed(row)，僅該 row update；多候選才展開選單。批次新增與单項更新各自保留原資料橋／登入／版本檢查，單項完成不清其他草稿，已取代目標不可在同草稿重用。讀取失敗由原辨識按鈕只重讀 Feed。
+
+2026-12-19 最新人工核對要求取代以上唯一候選直接寫入：結果按新增／同月重複相似兩組顯示，原活動資料使用 textContent 完整列出。單項新增／取代先建立只讀 pending-review snapshot（草稿欄位、原目標版本、圖片序號及登入generation），顯示原／新兩欄；返回修改或Escape零寫入，確認時核對 snapshot 後才調用 importAiCalendarToFeed(row)，仍按原 expectedUpdated 契約更新原ID，其他草稿不清空。長核心題目只作相似提示，不自動合併。
+
+圖片讀取先以 FileReader、signature 與原生 Image/decode 確認可讀；小PNG原圖保留，大圖用本機Canvas等比例全幅編碼，4096長邊／約5MB上限，失敗不再大幅縮字。讀取與解碼逾時、遲回應及pending-review互斥保護保留；圖片準備不傳送任何服務。按辨識才以現有Key／endpoint送 high-detail 圖及8192token要求，完整JSON解析，不修補截斷陣列、不自動付費重試。&等獨立時間由prompt拆場，無結束時間仍沿用標示的90分鐘草稿預填。
