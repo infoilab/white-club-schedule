@@ -16,7 +16,7 @@ const appStorage={getItem:()=>null},getAllEvents=()=>[],safeCreateIcons=()=>{},s
 function fetchCalendarFeed(){throw Error('OFFLINE unexpected feed');} function sendCalendarWrite(){throw Error('OFFLINE unexpected write');}
 ${ai}
 ${settings}
-window.seedAiLayout=()=>{aiCalendarRows=[{title:'【古老密語】北歐神話的盧恩符文：活動名稱完整核對',date:'2026-12-15',startTime:'19:00',endTime:'20:30',type:'Event',venues:['1B','2F'],include:true,confidence:'low',notes:'時間請核對',inferredEndTime:true}];renderAiCalendarResults();};
+window.seedAiLayout=()=>{aiCalendarFreshEvents=[{id:'one',title:'【古老密語】北歐神話的盧恩符文：活動名稱完整核對',date:'2026-12-12',startTime:'19:00',endTime:'20:30',updated:'v1',type:'Event',venues:['2F']},{id:'two',title:'【古老密語】北歐神話的盧恩符文：活動名稱完整核對',date:'2026-12-13',startTime:'19:00',endTime:'20:30',updated:'v1',type:'Event',venues:['2F']}];aiCalendarRows=[{title:'【古老密語】北歐神話的盧恩符文：活動名稱完整核對',date:'2026-12-15',startTime:'19:00',endTime:'20:30',type:'Event',venues:['1B','2F'],include:true,confidence:'low',notes:'時間請核對',inferredEndTime:true}];renderAiCalendarResults();};
 window.getAiLayoutDraft=()=>JSON.stringify(aiCalendarRows);
 </script></body>`);
 (async()=>{
@@ -48,7 +48,8 @@ window.getAiLayoutDraft=()=>JSON.stringify(aiCalendarRows);
    assert.ok(geometry.key.width>0&&geometry.key.left>=(geometry.left+geometry.right)/2&&geometry.key.right<=geometry.close.left+1&&geometry.close.right<=geometry.right,`${width}: AI Key beside close at modal top right`);
    assert.ok(Math.abs(geometry.key.top-geometry.close.top)<10,`${width}: AI Key and close share the header row`);
    if(width===1440||width===375)await page.screenshot({path:`/tmp/whiteclub-ai-${width}.png`});
-   await page.locator('.ai-calendar-operation').selectOption('update-time');
+   assert.equal(await page.locator('.ai-calendar-operation').count(),0,`${width}: no operation dropdown`);
+   await page.locator('.ai-calendar-replace').click();
    assert.ok(await page.locator('.ai-calendar-target').isVisible(),`${width}: explicit original-event selector visible`);
    const targetGeometry=await page.locator('.ai-calendar-target').evaluate(el=>({left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width}));
    assert.ok(targetGeometry.width>0&&targetGeometry.left>=geometry.left&&targetGeometry.right<=geometry.right+1,`${width}: original-event selector fits`);

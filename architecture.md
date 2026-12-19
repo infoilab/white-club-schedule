@@ -15,3 +15,5 @@ Titanic 自動付款預約沿用原 Feed，前端 getTypeStyle 精確識別自�
 AI 截圖同月同名檢查沿用共享 Feed 及 NFKC 名稱正規化，不將同名直接視為同一活動。新增／更新由使用者明確選擇；update-time 保留原 title/type/venues 並傳 preserveTypes，replace 只傳新草稿指定欄位。更新經原 sendCalendarWrite 的 update 契約與 expectedUpdated 保護，所有選取目標先驗證再開始寫入。日曆資料橋 source、部署、Firebase、Titanic 與廣告 Dashboard 不改。
 
 AI 呼叫共用 normalizeAiChatUrl/requestAiChat/extractAiTextContent，逾時涵蓋 headers 與 body，HTTP error 只顯示已遮蔽的 JSON 摘要；文字／隨機 Canvas vision probe 分開測試，零 Calendar 寫入。原生 Gemini/Anthropic/Responses 不假裝相容；不搬遷 Key 或建立代理。
+
+2026-12-19 精簡流程：辨識成功後自動取得 fresh Feed，名稱 NFKC／有限編輯距離比對，但有不同明確堂號／期數不判作 OCR 同名。單項 replace button 對唯一候選直接調用 importAiCalendarToFeed(row)，僅該 row update；多候選才展開選單。批次新增與单項更新各自保留原資料橋／登入／版本檢查，單項完成不清其他草稿，已取代目標不可在同草稿重用。讀取失敗由原辨識按鈕只重讀 Feed。

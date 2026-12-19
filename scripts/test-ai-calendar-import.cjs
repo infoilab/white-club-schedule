@@ -112,7 +112,7 @@ test('Full dates retain year/month; day-only defaults, leap dates and clock pars
 test('AI recognition sends image to configured provider only, produces editable draft, never creates Calendar automatically',async()=>{
  const h=setup();h.state.ai=[{title:'單張海報',date:'2027-01-05',startTime:'19:00',endTime:'',type:'Course',venues:['1B'],confidence:'low',notes:'名稱請核對'}];
  h.run("aiCalendarImageDataUrl='data:image/png;base64,OFFLINE';");await h.run('startAiCalendarRecognition()');
- assert.equal(h.writes.length,0);assert.equal(h.requests.length,1);
+ assert.equal(h.writes.length,0);assert.equal(h.requests.length,2);assert.match(h.requests[1].url,/calendar-bridge/);assert.equal(h.requests[1].options.cache,'no-store');
  const body=JSON.parse(h.requests[0].options.body);assert.equal(body.model,'offline-vision');assert.equal(body.messages[0].content[1].type,'image_url');
  const rows=h.result();assert.equal(rows[0].date,'2027-01-05');assert.equal(rows[0].endTime,'20:30');assert.equal(rows[0].inferredEndTime,true);assert.deepEqual(rows[0].venues,['1B']);
  assert.match(h.get('ai-calendar-result-list').textContent,/名稱請核對/);assert.match(h.get('ai-calendar-result-list').textContent,/信心較低/);
@@ -179,7 +179,7 @@ test('AI busy locks close, image replacement and confirmation; cancellation befo
  const h=setup();let resolve;h.state.aiHook=()=>new Promise(r=>{resolve=r;});h.run("aiCalendarImageDataUrl='data:image/png;base64,OFFLINE';");const promise=h.run('startAiCalendarRecognition()');await tick();
  assert.equal(h.get('btn-close-ai-calendar-import').disabled,true);h.run('closeAiCalendarImportModal()');assert.ok(!h.get('modal-ai-calendar-import').classList.contains('hidden'));assert.equal(h.get('btn-confirm-ai-calendar-import').disabled,true);
  assert.equal(h.get('btn-ai-calendar-header-key').disabled,true);h.get('btn-ai-calendar-header-key').click();assert.ok(h.get('modal-ai-settings').classList.contains('hidden'));
- resolve({ok:true,json:async()=>({choices:[{message:{content:'[]'}}]})});await promise;assert.equal(h.get('btn-close-ai-calendar-import').disabled,false);assert.equal(h.get('btn-ai-calendar-header-key').disabled,false);h.close();
+ resolve({ok:true,status:200,text:async()=>JSON.stringify({choices:[{message:{content:'[]'}}]})});await promise;assert.equal(h.get('btn-close-ai-calendar-import').disabled,false);assert.equal(h.get('btn-ai-calendar-header-key').disabled,false);h.close();
  const b=setup();let reader;b.w.FileReader=class{constructor(){reader=this;}readAsDataURL(){}};
  b.run("handleAiCalendarImage({name:'a.png',type:'image/png',size:1})");b.run('closeAiCalendarImportModal()');reader.onload({target:{result:'data:image/png;base64,OLD'}});assert.equal(b.run('aiCalendarImageDataUrl'),'');b.close();
 });
@@ -219,13 +219,10 @@ test('Same month different date is flagged, another month is not; no automatic r
  assert.equal(h.result()[0]._duplicateKind,'possible-month');assert.equal(h.result()[0].include,false);await h.submit();assert.equal(h.writes.length,0);
  h.seed([h.row('品酒體驗',{date:'2027-01-02'})]);assert.equal(h.result()[0]._duplicateKind,'none');h.close();
 });
-test('Explicit target and checkbox are required; time-only update preserves ID, title, type, venues and notes', async()=>{
- const h=setup();h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v1',type:'Course',venues:['1B']}];h.seed([h.row('品酒體驗')]);
- const card=h.get('ai-calendar-result-list').firstElementChild, op=card.querySelector('.ai-calendar-operation'),target=card.querySelector('.ai-calendar-target');
- op.value='update-time';op.dispatchEvent(new h.w.Event('change'));assert.equal(h.result()[0].include,false);assert.equal(h.result()[0]._duplicateKind,'incomplete');
- target.value='old';target.dispatchEvent(new h.w.Event('change'));assert.equal(h.result()[0]._duplicateKind,'update-ready');assert.equal(h.result()[0].include,false);
- const checkbox=card.querySelector('.ai-calendar-include');checkbox.checked=true;checkbox.dispatchEvent(new h.w.Event('change'));await h.submit();
- assert.equal(h.writes.length,1);const payload=h.writes[0];assert.equal(payload.action,'update');assert.equal(payload.id,'old');assert.equal(payload.expectedUpdated,'v1');assert.equal(payload.title,'品酒體驗');assert.equal(payload.type,'Course');assert.deepEqual(payload.venues,['1B']);assert.equal(payload.preserveTypes,true);assert.equal(payload.date,'2026-12-15');assert.equal(payload.startTime,'19:00');assert.ok(!('remark' in payload));assert.ok(!('sessions' in payload));assert.deepEqual(h.result(),[]);h.close();
+test('Legacy time-only contract preserves original ID, title, type, venues and notes without exposing operation dropdown', async()=>{
+ const h=setup();h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v1',type:'Course',venues:['1B']}];h.seed([h.row('品酒體驗',{operation:'update-time',targetId:'old',targetUpdated:'v1'})]);
+ assert.equal(h.get('ai-calendar-result-list').querySelector('.ai-calendar-operation'),null);await h.submit();
+ assert.equal(h.writes.length,1);const payload=h.writes[0];assert.equal(payload.action,'update');assert.equal(payload.id,'old');assert.equal(payload.expectedUpdated,'v1');assert.equal(payload.title,'品酒體驗');assert.equal(payload.type,'Course');assert.deepEqual(payload.venues,['1B']);assert.equal(payload.preserveTypes,true);assert.equal(payload.date,'2026-12-15');assert.equal(payload.startTime,'19:00');assert.ok(!('remark' in payload));assert.ok(!('sessions' in payload));h.close();
 });
 test('Replace uses same ID and selected new fields, never delete or create', async()=>{
  const h=setup();h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v1',type:'Course',venues:['1B']}];h.seed([h.row('品酒體驗',{operation:'replace',targetId:'old',targetUpdated:'v1',venues:['2F']})]);await h.submit();
