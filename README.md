@@ -126,3 +126,11 @@ node scripts/test-course-naming.cjs
 確認前獨立讀取 no-store、refresh=1 的公開 Feed，避免既有輪詢排隊提早返回而誤稱已刷新。完全相同日期、正規化名稱及開始時間略過；疑似重複預設不選，重新讀取才發現的疑似重複亦須再次核對。每項單獨建立，最多60項，不將不同活動誤建為系列。成功項目鎖定不重送；失敗／回應不明保留結果並停止其餘提交，核對 Google Calendar 後才可明確重新允許該項。Feed 窗口以現有資料橋範圍為準（62日前至300日後），並非全歷史或跨裝置原子去重；網路斷線不能保证服務端沒有寫入。
 
 新增 `node scripts/test-ai-calendar-import.cjs` 執行23組完全離線 DOM／真實 writer 與設定視窗路徑測試，涵蓋新 AI Key 入口、設定開關的圖片草稿保留、共用設定儲存、忙碌鎖、成功／完全重複後重置、關閉重開、正式活動及 API 保留，以及部分失敗／結果不明／刷新失敗不自動重置。`node scripts/test-ai-calendar-layout.cjs` 使用外部 harness 的 Playwright、Chromium及 `vendor/tailwind-3.4.17.js` 檢查五個寬度的版面、AI Key 開關設定及截圖關閉後重置互動；所有服務請求攔截在 .invalid fixture。未修改 Apps Script 第11版來源／部署、Firebase設定、原Vercel網站或廣告Dashboard，亦未使用正式活動／更表進行增刪改測試。
+
+## 2026-12-19 AI API 與同月同名更新
+
+同一使用者瀏覽器、原 Key 與 VOLINK Base URL，舊 gemini-3.8-flash 及 gemini-2.5-flash 實際文字測試回 HTTP 404；改用供應商精確列出的 gemini-3.5-flash-by-google 後回應成功。公開模型清單本身不保證帳戶權限；現有已存模型不靜默改寫，新裝置 fallback 更新為新模型。文字／圖片／假期查詢共用 HTTPS OpenAI-compatible request helper，Base URL 或完整 chat/completions 均可，逾時包括下載回應，無自動重試。HTTP 404 提示端點或模型，401 提示金鑰，429 提示額度／限制；錯誤摘要遮蔽金鑰，不顯示原始 HTML。文字測試必須正確回 OK，圖片測試必須讀出隨機合成圖中的代碼，文字成功不代替圖片驗證。
+
+截圖草稿依每項活動所屬月份檢查同名／疑似同名，提供唯讀重新檢查。選擇新增獨立場次、只改原活動日期／時間或取代草稿指定名稱／時間／類型／場地。更新必須選原活動再勾選，沿用正式 update 契約及原 ID／expectedUpdated；只改時間保留原名稱／類型／場地，兩種更新均不送 remark、保留私密備註，不刪除再新增、不改整個系列。全批更新目標於寫入前驗證；目標消失、版本改變、重複目標、全日／跨日均停止，不自動改選其他活動。相似名稱不是自動合併依據，Feed 範圍及跨裝置原子去重限制保持。
+
+31 組 AI 截圖離線 DOM／payload 回歸、69 項真實來源 API helper／settings assertions、五個尺寸及展開原活動選單測試、原 Feed／67 項正式資料橋／20 項正式前端／契約與11組 Titanic 回歸通過。所有日曆写入只用 mock；不以正式業務資料測試增刪改，不修改 Apps Script、Firebase、原 Vercel 或廣告 Dashboard。網站使用手冊已補充操作流程。

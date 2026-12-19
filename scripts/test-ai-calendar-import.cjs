@@ -45,12 +45,13 @@ function setup() {
     assert.ok(String(url).includes('.invalid/'), 'No live network allowed');
     if(String(url).includes('ai-provider')) {
       if(state.aiHook) return state.aiHook(options);
-      return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(state.ai)}}]})};
+      return {ok:true,status:200,text:async()=>JSON.stringify({choices:[{message:{content:JSON.stringify(state.ai)}}]})};
     }
     if(options.method==='POST') {
       const payload=JSON.parse(options.body); writes.push(payload);
       if(state.writeHook) return state.writeHook(payload,writes.length);
-      const event={id:`offline-${writes.length}`,title:payload.title,type:payload.type,venues:payload.venues,...payload.sessions[0]};
+      const event={id:payload.action==='update'?payload.id:`offline-${writes.length}`,title:payload.title,type:payload.type,venues:payload.venues,...(payload.action==='update'?{date:payload.date,startTime:payload.startTime,endTime:payload.endTime}:payload.sessions[0])};
+      if(payload.action==='update')state.feed=state.feed.filter(item=>item.id!==payload.id);
       state.feed.push(event);return {ok:true,json:async()=>({ok:true,event})};
     }
     if(state.readHook) return state.readHook();
@@ -212,4 +213,44 @@ test('Escape closes topmost settings without discarding the AI import underneath
  const h=setup();h.get('btn-ai-calendar-header-key').click();
  h.w.document.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Escape'}));assert.ok(h.get('modal-ai-settings').classList.contains('hidden'));assert.ok(!h.get('modal-ai-calendar-import').classList.contains('hidden'));h.close();
 });
+
+test('Same month different date is flagged, another month is not; no automatic replacement', async()=>{
+ const h=setup();h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v1',type:'Event',venues:['2F']}];h.seed([h.row('品酒體驗')]);
+ assert.equal(h.result()[0]._duplicateKind,'possible-month');assert.equal(h.result()[0].include,false);await h.submit();assert.equal(h.writes.length,0);
+ h.seed([h.row('品酒體驗',{date:'2027-01-02'})]);assert.equal(h.result()[0]._duplicateKind,'none');h.close();
+});
+test('Explicit target and checkbox are required; time-only update preserves ID, title, type, venues and notes', async()=>{
+ const h=setup();h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v1',type:'Course',venues:['1B']}];h.seed([h.row('品酒體驗')]);
+ const card=h.get('ai-calendar-result-list').firstElementChild, op=card.querySelector('.ai-calendar-operation'),target=card.querySelector('.ai-calendar-target');
+ op.value='update-time';op.dispatchEvent(new h.w.Event('change'));assert.equal(h.result()[0].include,false);assert.equal(h.result()[0]._duplicateKind,'incomplete');
+ target.value='old';target.dispatchEvent(new h.w.Event('change'));assert.equal(h.result()[0]._duplicateKind,'update-ready');assert.equal(h.result()[0].include,false);
+ const checkbox=card.querySelector('.ai-calendar-include');checkbox.checked=true;checkbox.dispatchEvent(new h.w.Event('change'));await h.submit();
+ assert.equal(h.writes.length,1);const payload=h.writes[0];assert.equal(payload.action,'update');assert.equal(payload.id,'old');assert.equal(payload.expectedUpdated,'v1');assert.equal(payload.title,'品酒體驗');assert.equal(payload.type,'Course');assert.deepEqual(payload.venues,['1B']);assert.equal(payload.preserveTypes,true);assert.equal(payload.date,'2026-12-15');assert.equal(payload.startTime,'19:00');assert.ok(!('remark' in payload));assert.ok(!('sessions' in payload));assert.deepEqual(h.result(),[]);h.close();
+});
+test('Replace uses same ID and selected new fields, never delete or create', async()=>{
+ const h=setup();h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v1',type:'Course',venues:['1B']}];h.seed([h.row('品酒體驗',{operation:'replace',targetId:'old',targetUpdated:'v1',venues:['2F']})]);await h.submit();
+ assert.equal(h.writes.length,1);assert.equal(h.writes[0].action,'update');assert.equal(h.writes[0].id,'old');assert.equal(h.writes[0].type,'Event');assert.deepEqual(h.writes[0].venues,['2F']);assert.ok(!('remark' in h.writes[0]));h.close();
+});
+test('Fresh version change or deleted target stops all writes including selected new events', async()=>{
+ for(const replacement of [[],[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v2',type:'Event',venues:['2F']}]]) {
+ const h=setup();h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v1',type:'Event',venues:['2F']}];h.seed([h.row('新活動'),h.row('品酒體驗',{operation:'update-time',targetId:'old',targetUpdated:'v1'})]);
+ h.state.readHook=()=>({ok:true,json:async()=>({ok:true,events:replacement})});await h.submit();assert.equal(h.writes.length,0);assert.match(h.get('ai-calendar-error').textContent,/未提交任何/);h.close();
+ }
+});
+test('End-time-only change allows selecting exact existing event for update',async()=>{
+ const h=setup();h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-15',startTime:'19:00',endTime:'20:00',updated:'v1',type:'Event',venues:['2F']}];h.seed([h.row('品酒體驗',{operation:'update-time',targetId:'old',targetUpdated:'v1',endTime:'21:00'})]);assert.equal(h.result()[0]._duplicateKind,'update-ready');await h.submit();assert.equal(h.writes.length,1);assert.equal(h.writes[0].endTime,'21:00');h.close();
+});
+test('Fresh month check is read-only and exposes original target choices',async()=>{
+ const h=setup();h.seed([h.row('品酒體驗')]);h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v1',type:'Event',venues:['2F']}];await h.run('refreshAiCalendarMonthSnapshot()');assert.equal(h.writes.length,0);assert.equal(h.result()[0]._duplicateKind,'possible-month');assert.match(h.get('ai-calendar-result-list').textContent,/2026-12-02/);h.close();
+});
+test('Same target cannot be updated twice, all-day and multi-day targets are rejected',async()=>{
+ for(const extra of [{allDay:true},{endDate:'2026-12-03'}]) {
+ const h=setup();h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v1',type:'Event',venues:['2F'],...extra}];h.seed([h.row('品酒體驗',{operation:'update-time',targetId:'old',targetUpdated:'v1'})]);await h.submit();assert.equal(h.writes.length,0);h.close();
+ }
+ const h=setup();h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v1',type:'Event',venues:['2F']}];h.seed([h.row('品酒體驗',{operation:'replace',targetId:'old',targetUpdated:'v1'}),h.row('品酒體驗',{operation:'replace',targetId:'old',targetUpdated:'v1'})]);await h.submit();assert.equal(h.writes.length,0);h.close();
+});
+test('Bridge version conflict stays unsaved, stops later creates, and is not reported as uncertain',async()=>{
+ const h=setup();h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v1',type:'Event',venues:['2F']}];h.seed([h.row('品酒體驗',{operation:'replace',targetId:'old',targetUpdated:'v1'}),h.row('新活動')]);h.state.writeHook=()=>({ok:true,json:async()=>({ok:false,conflict:true,error:'changed'})});await h.submit();assert.equal(h.writes.length,1);assert.ok(!h.result()[0]._importSaved);assert.ok(!h.result()[0]._importUncertain);assert.match(h.get('ai-calendar-error').textContent,/版本已改變/);h.close();
+});
+
 (async()=>{let passed=0;for(const {label,fn} of tests){try{await fn();console.log(`PASS ${++passed}: ${label}`);}catch(e){console.error(`FAIL: ${label}\n${e.stack}`);process.exitCode=1;}}console.log(`${passed}/${tests.length} offline AI calendar import cases passed. No real service contacted.`);})();
