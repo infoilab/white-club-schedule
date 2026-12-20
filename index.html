@@ -6688,7 +6688,7 @@
       if (!items.length) return null;
       const total = valueOf(/^(?:合計|總計|Total)\s*[:：]\s*(.+)$/i);
       return { event, items, total, phone, quantity,
-        text: [...items, ...(total ? [`合計：${total}`] : [])].join(' ｜') };
+        text: [...items, `人數：${quantity ? `x${quantity}` : '未提供'}`, ...(total ? [`合計：${total}`] : [])].join(' ｜') };
     }
 
     function getTitanicBookingSummary(ev) {
