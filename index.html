@@ -3656,8 +3656,10 @@
       card.dataset.evId = ev.id;
       card.tabIndex = 0;
       card.setAttribute('role', 'button');
-      card.setAttribute('aria-label', `${ev.date} ${formatEventTime(ev)} ${ev.title}，按此查看完整內容`);
-      card.title = `${formatEventTime(ev)} · ${ev.title}`;
+      const bookingSummary = getTitanicBookingSummary(ev);
+      const displayTitle = bookingSummary?.text || ev.title;
+      card.setAttribute('aria-label', `${ev.date} ${formatEventTime(ev)} ${displayTitle}，按此查看完整內容`);
+      card.title = `${formatEventTime(ev)} · ${displayTitle}`;
 
       const body = document.createElement('div');
       body.className = 'timeline-event-body';
@@ -3675,7 +3677,7 @@
       meta.append(time, type);
       const title = document.createElement('h4');
       title.className = 'event-card-title';
-      title.textContent = ev.title;
+      title.textContent = displayTitle;
       body.append(meta, title);
       const venues = document.createElement('div');
       venues.className = 'timeline-event-venues';
@@ -3688,7 +3690,7 @@
         body.appendChild(warning);
       }
       const remark = getTimelineRemarkText(ev);
-      if (remark) {
+      if (remark && !bookingSummary) {
         const desc = document.createElement('p');
         desc.className = 'timeline-event-remark';
         desc.textContent = '備註：' + remark;
@@ -3845,9 +3847,11 @@
         let eventsHtml = '';
         dayEvents.forEach(ev => {
           const style = getTypeStyle(ev);
+          const bookingSummary = getTitanicBookingSummary(ev);
+          const displayTitle = bookingSummary?.text || ev.title;
           eventsHtml += `
-            <div class="month-event-item px-1.5 py-0.5 rounded text-[11px] font-bold truncate border flex items-center justify-between gap-1 mb-1 shadow-2xs hover:scale-[1.01] transition cursor-pointer" style="background-color: ${style.surface}; border-color: ${style.border}; color: ${style.text}" data-ev-id="${escapeHtml(ev.id)}">
-              <span class="truncate">${escapeHtml(getEventDisplayEnd(ev)?.defaulted ? formatEventTime(ev) : (ev.allDay ? '全日' : ev.startTime))} ${escapeHtml(ev.title)}</span>
+            <div class="month-event-item px-1.5 py-0.5 rounded text-[11px] font-bold ${bookingSummary ? '' : 'truncate'} border flex items-center justify-between gap-1 mb-1 shadow-2xs hover:scale-[1.01] transition cursor-pointer" style="background-color: ${style.surface}; border-color: ${style.border}; color: ${style.text}" data-ev-id="${escapeHtml(ev.id)}">
+              <span class="${bookingSummary ? 'min-w-0 whitespace-normal break-words' : 'truncate'}">${escapeHtml(getEventDisplayEnd(ev)?.defaulted ? formatEventTime(ev) : (ev.allDay ? '全日' : ev.startTime))} ${escapeHtml(displayTitle)}</span>
               <span class="text-[9px] font-black px-1 rounded shrink-0 ${venueBadgeClass(ev)}">${escapeHtml(venueLabel(ev))}</span>
             </div>
           `;
@@ -6659,6 +6663,27 @@
       return /^鐵達尼體驗預約｜[1-9]\d*人$/.test(ev?.title || '');
     }
 
+    // 只解析已驗證登入後、記憶體內的私密備註；不改寫標題或公開 Feed。
+    function parseTitanicBookingRemark(remark, title = '') {
+      const lines = String(remark || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      if (!lines.length) return null;
+      const valueOf = pattern => lines.map(line => line.match(pattern)).find(Boolean)?.[1]?.trim() || '';
+      const phone = valueOf(/^(?:電話|Phone(?:\s*(?:Number|Num))?)\s*[:：]\s*(.*)$/i);
+      const headcount = valueOf(/^(?:人數|Guests|Participants)\s*[:：]\s*([1-9]\d*)\s*(?:人|位)?$/i);
+      const quantity = headcount || String(title).match(/｜([1-9]\d*)人$/)?.[1] || '';
+      const item = lines.find(line => /(?:鐵達尼|Titanic)/i.test(line) && /[×x]\s*[1-9]\d*\s*位(?:\s*｜|\s*$)/i.test(line));
+      const event = valueOf(/^(?:活動|Event)\s*[:：]\s*(.+)$/i)
+        || (item ? item.replace(/\s*[×x]\s*[1-9]\d*\s*位.*$/i, '').trim() : '')
+        || '鐵達尼體驗預約';
+      return { event, phone, quantity,
+        text: `Event：${event}｜Phone Number：${phone || '未提供'}｜人數 ${quantity ? `x${quantity}` : '未提供'}` };
+    }
+
+    function getTitanicBookingSummary(ev) {
+      if (!isTitanicBooking(ev)) return null;
+      return parseTitanicBookingRemark(getTimelineRemarkText(ev), ev.title);
+    }
+
     function getTypeStyle(ev) {
       const key = isTitanicBooking(ev) ? 'Other' : (ev?.type === 'Reservation' ? 'Visit' : ev?.type);
       const found = EVENT_TYPES.find(t => t.key === key) || EVENT_TYPES[EVENT_TYPES.length - 1];
@@ -7465,6 +7490,15 @@
       return result;
     }
 
+    // 表單只支援同日活動；跨午夜留空待使用者處理，不能捲回當日 00:xx。
+    function getBookingEndTime(startTime) {
+      if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime || '')) return '';
+      const [hours, minutes] = startTime.split(':').map(Number);
+      const end = hours * 60 + minutes + 30;
+      if (end >= 1440) return '';
+      return `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
+    }
+
     function openEventEditor(ev) {
       const isNew = !ev;
       const src = ev ? (feedEvents.find(x => x.id === ev.sourceId) || ev) : null;
@@ -7476,7 +7510,7 @@
       const today = parseYMD(formatDateYMD(new Date()));
       const data = src || {
         title: '', date: formatDateYMD(currentStartDate > today ? currentStartDate : today),
-        startTime: '19:00', endTime: '20:30', allDay: false, type: EVENT_TYPES[0].key, venues: [DEFAULT_VENUE]
+        startTime: '19:00', endTime: '19:30', allDay: false, type: EVENT_TYPES[0].key, venues: [DEFAULT_VENUE]
       };
       const preservedType = isNew ? data.type : (src.type ?? getTypeStyle(src).key);
       const selectedType = EVENT_TYPES.some(type => type.key === preservedType) ? preservedType : EVENT_TYPES[0].key;
@@ -7587,7 +7621,8 @@
               </div>
               <div id="ee-times" class="min-w-0 ${data.allDay ? 'hidden' : ''}">
                 <span id="ee-time-label" class="block text-xs font-bold text-slate-600">活動時間 *</span>
-                <div class="ee-single-time-controls" role="group" aria-labelledby="ee-time-label"><input id="ee-start" type="time" step="300" value="${escapeHtml(data.startTime || '19:00')}" class="ee-single-input ${inputCls}" aria-label="開始時間"><span class="ee-single-dash" aria-hidden="true">–</span><input id="ee-end" type="time" step="300" value="${escapeHtml(data.endTime || '20:30')}" class="ee-single-input ${inputCls}" aria-label="結束時間"></div>
+                <div class="ee-single-time-controls" role="group" aria-labelledby="ee-time-label"><input id="ee-start" type="time" step="300" value="${escapeHtml(data.startTime || '19:00')}" class="ee-single-input ${inputCls}" aria-label="開始時間"><span class="ee-single-dash" aria-hidden="true">–</span><input id="ee-end" type="time" step="300" value="${escapeHtml(data.endTime || getBookingEndTime(data.startTime || '19:00'))}" class="ee-single-input ${inputCls}" aria-label="結束時間"></div>
+                <p class="mt-1 text-[11px] text-slate-500">更改開始時間會自動設為 30 分鐘後結束，亦可手動調整</p>
               </div>
             </div>
             <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-500"><input id="ee-allday" type="checkbox" class="w-3.5 h-3.5" ${data.allDay ? 'checked' : ''}> 全日活動</label>
@@ -7614,7 +7649,7 @@
               <div id="ee-offering-dates" class="ee-offering-grid hidden" role="group" aria-label="其他可選場次首堂日期"></div>
               <div id="ee-first-times" class="grid grid-cols-2 gap-2">
                 <label><span class="ee-plan-setting-label">預設開始時間</span><input id="ee-first-start" type="time" step="300" value="${escapeHtml(firstExisting.startTime || '19:00')}" class="mt-1 ee-plan-setting-input ${inputCls}"></label>
-                <label><span class="ee-plan-setting-label">預設結束時間</span><input id="ee-first-end" type="time" step="300" value="${escapeHtml(firstExisting.endTime || '20:30')}" class="mt-1 ee-plan-setting-input ${inputCls}"></label>
+                <label><span class="ee-plan-setting-label">預設結束時間</span><input id="ee-first-end" type="time" step="300" value="${escapeHtml(firstExisting.endTime || getBookingEndTime(firstExisting.startTime || '19:00'))}" class="mt-1 ee-plan-setting-input ${inputCls}"></label>
               </div>
               <div class="flex flex-wrap items-center justify-between gap-2"><label class="flex items-center gap-1.5 text-xs font-bold text-slate-700"><input id="ee-plan-allday" type="checkbox" class="w-4 h-4" ${data.allDay ? 'checked' : ''}> 全日活動</label><button type="button" id="ee-regen" class="rounded-lg bg-slate-900 text-white px-4 py-2 text-xs font-extrabold">自動排堂</button></div>
               <div class="flex flex-wrap items-end gap-x-3 gap-y-2 border-t border-blue-100 pt-2">
@@ -7658,7 +7693,7 @@
       const conversionOriginal = source => !isNew && !isSeries && source?.id === src.id && source.lessonIdentity === undefined && source.naming?.mode !== 'classical' && parseCourseLessonTitle(source.title)?.mode !== 'classical';
       const makeRow = (s, source = null) => {
         // 保存過的名稱固定跟原 ID；不以日期排序或設定推測並重寫舊堂名。
-        return { id: source?.id, title: source?.title || '', titleDirty: false, autoTitle: !source, lessonIdentity: source?.lessonIdentity, date: s.date, startTime: s.startTime || '19:00', endTime: s.endTime || '20:30', source, remark: '', originalRemark: '', remarkLoaded: !source?.hasRemark, remarkDirty: false, noteOpen: false, remarkLoading: false, remarkError: '' };
+        return { id: source?.id, title: source?.title || '', titleDirty: false, autoTitle: !source, lessonIdentity: source?.lessonIdentity, date: s.date, startTime: s.startTime || '19:00', endTime: s.endTime || getBookingEndTime(s.startTime || '19:00'), source, remark: '', originalRemark: '', remarkLoaded: !source?.hasRemark, remarkDirty: false, noteOpen: false, remarkLoading: false, remarkError: '' };
       };
       let rows = isNew ? [makeRow(data)] : (existingSessions.length ? existingSessions : [data]).map(s => makeRow(s, s));
       let namingBasis = [];
@@ -7960,6 +7995,15 @@
       $('ee-date-weekday').textContent = weekday($('ee-date').value);
       $('ee-date').addEventListener('change', () => { $('ee-date-weekday').textContent = weekday($('ee-date').value); });
       $('ee-allday').addEventListener('change', () => $('ee-times').classList.toggle('hidden', $('ee-allday').checked));
+      const bindBookingTime = (startId, endId, allDayId) => {
+        const adjustEnd = () => {
+          if ($(allDayId).checked) return;
+          $(endId).value = getBookingEndTime($(startId).value);
+        };
+        ['input', 'change'].forEach(event => $(startId).addEventListener(event, adjustEnd));
+      };
+      bindBookingTime('ee-start', 'ee-end', 'ee-allday');
+      bindBookingTime('ee-first-start', 'ee-first-end', 'ee-plan-allday');
       const prepareFirstBatchPlan = () => {
         if (batchVisited) return;
         batchVisited = true;
@@ -7989,11 +8033,18 @@
         const row = rows[Number(rowEl.dataset.row)];
         row[field] = e.target.value;
         if (field === 'title') { row.titleDirty = true; row.autoTitle = !row.source && !e.target.value.trim(); fitRowTitle(e.target); }
+        if (field === 'startTime' && !planAllDay()) {
+          row.endTime = getBookingEndTime(row.startTime);
+          rowEl.querySelector('[data-field="endTime"]').value = row.endTime;
+        }
         if (field === 'remark') { row.remarkDirty = row.remark !== row.originalRemark; updateRowRemarkUI(row); }
         manuallyEdited = true;
         if (field === 'date') rowEl.querySelector('.ee-row-weekday').textContent = weekday(e.target.value);
       });
-      $('ee-sessions').addEventListener('change', e => { if (e.target.dataset.field === 'title' && !e.target.value.trim()) updateAutoTitles(); });
+      $('ee-sessions').addEventListener('change', e => {
+        if (e.target.dataset.field === 'title' && !e.target.value.trim()) updateAutoTitles();
+        if (e.target.dataset.field === 'startTime') e.target.dispatchEvent(new Event('input', { bubbles: true }));
+      });
       $('ee-sessions').addEventListener('click', e => {
         const retry = e.target.closest('[data-retry-remark]');
         if (retry) { const row = rows[Number(retry.closest('[data-row]').dataset.row)]; loadRowRemark(row); return; }
@@ -8361,7 +8412,7 @@
               return `<button type="button" class="agenda-item w-full text-left flex gap-3 rounded-xl bg-white border border-slate-200 p-3 shadow-2xs hover:border-slate-300" style="border-left:4px solid ${t.hex};${t.key === 'Other' ? `background:${t.surface};border-color:${t.border}` : ''}" data-ev-id="${escapeHtml(ev.id)}">
                 <div class="w-14 shrink-0 text-xs font-black text-slate-700 leading-tight">${ev.allDay ? '全日' : `${escapeHtml(ev.startTime)}<br><span class="text-slate-400 font-bold">${escapeHtml(end?.time || ev.endTime || '未提供結束時間')}${end?.defaulted ? '（預設45分鐘）' : ''}</span>`}</div>
                 <div class="min-w-0 flex-1">
-                  <div class="font-extrabold text-slate-900 text-sm leading-snug break-words">${escapeHtml(ev.title)}</div>
+                  <div class="font-extrabold text-slate-900 text-sm leading-snug break-words">${escapeHtml(getTitanicBookingSummary(ev)?.text || ev.title)}</div>
                   <div class="mt-1 flex flex-wrap gap-1 text-[10px] font-black">
                     <span class="px-1.5 py-0.5 rounded text-white" style="background:${t.hex};color:${t.badgeText}">${escapeHtml(t.label)}${ev.seriesIndex ? ` · 第 ${ev.seriesIndex} 堂` : ''}</span>
                     <span class="px-1.5 py-0.5 rounded ${venueBadgeClass(ev)}">${escapeHtml(venueLabel(ev))}</span>

@@ -25,7 +25,7 @@
 - 活動唯一主資料是原 Google `primary` 日曆。iLab 使用同一 Apps Script 專案的獨立新版部署；Google Calendar 修改後網站重新整理即可取得，網站儲存後也重新讀取。
 - Firebase Auth 負責登入及修改權限，Firestore 只用於既有員工更表／更表時間設定。
 - 活動 Feed 每 30 秒讀取（頁面可見時）；資料橋快取 60 秒，手動重新整理或儲存後使用強制重新讀取。
-- 備註不出現在公開 Feed。登入後以 Firebase ID token 經驗證的 `get` 讀取，完整顯示在活動卡及編輯表單，只存記憶體；登出／切換身份後清除。
+- 備註不出現在公開 Feed。登入後以 Firebase ID token 經驗證的 `get` 讀取，只存記憶體；一般活動卡及編輯表單保留完整備註，Titanic 卡片顯示精簡預約摘要，完整資料仍在編輯表單；登出／切換身份後清除。
 - Firebase 保留 `Auth.Persistence.LOCAL`；同一裝置、瀏覽器及網站 origin 通常保持登入。ID token 約一小時有效，但自動續期，不等於每小時需要人工登入。登出、清除網站儲存、換裝置／瀏覽器／網域、無痕視窗結束或會話被撤銷可能需要再登入。
 
 [Firebase 登入持久化](https://firebase.google.com/docs/auth/web/auth-state-persistence)／[會話期限](https://firebase.google.com/docs/auth/admin/manage-sessions)／[getIdToken](https://firebase.google.com/docs/reference/js/auth.user)，查證日期 2026-11-18。
@@ -148,3 +148,11 @@ node scripts/test-course-naming.cjs
 圖片先驗真實PNG／JPEG／WEBP signature與瀏覽器解碼，空／通用MIME不再直接拒絕；HEIC／PDF另有明確轉檔提示。原15MB上限，小PNG逐byte保留，大圖才全幅等比例處理至4096長邊／約5MB資料，PNG優先、合理JPEG備選；仍過大便提示分圖，不盲目縮細字。預覽列實際送出尺寸；FileReader15秒、Image20秒有逾時及遲回應鎖。圖片用high detail及8192輸出tokens；維持原模型／Key／endpoint，無自動API重試。只接受完整JSON或完整events envelope，空白／讀不到／截斷／拒絕各有指引。&、及、and列出多開始時間拆獨立草稿，連字號範圍才當開始／結束，未列結束沿用標示90分鐘預填。
 
 本輪使用使用者提供的最新一月截圖，在My Browser既有Key／模型實測辨識16場，並唯讀讀取現有一月Feed；沒有按任何Calendar新增／修改或用正式資料做寫入測試。全部寫入驗證使用離線mock。新的scripts/test-ai-image-read.cjs另外使用真實Chromium驗PNG/JPEG/WEBP解碼、全圖縮放及983×473原圖不變，但本機解碼測試不冒稱真實AI識字成功。原Apps Script／Firebase／Vercel／廣告Dashboard不改。
+
+## 2026-12-20 Titanic 預約摘要與30分鐘預填
+
+Titanic Booking 已將預約活動、電話、人數寫入 Google Calendar 私密備註。Schedule 不更改 Booking 寫入端或 Calendar 標題；指定職員帳戶登入、原 `get` 成功載入後，7日、列表及月曆改顯示 `Event：鐵達尼號沉浸式體驗｜Phone Number：…｜人數 x1`。依標籤取得電話／人數及體驗品項，香水等加購不當成活動；缺漏標示「未提供」，不推測客戶電話。完整預約備註仍可點擊卡片在編輯表單查看。未登入、未載入或讀取失敗保留原標題，不將電話寫入公開 Feed、標題或本機快取。
+
+新增活動預設為19:00–19:30。更改單堂開始時間、批次預設開始時間或堂數列的開始時間，會自動將對應結束時間改為30分鐘後，例如14:00–14:30、15:45–16:15；仍可手動改結束時間，下一次改開始時間才重新預填。全日活動不套用。開啟已有明確結束時間的活動不會將它強制縮短，也不批量修改正式資料；只有實際按儲存才沿用原資料橋提交。表單仍只支援同日活動，30分鐘跨午夜時留空並由原儲存驗證拒絕，不捲回當日00:xx。Titanic外部預約缺少結束時間時，既有顯示用45分鐘fallback保持不變；AI截圖草稿原有時間规则不受影響。
+
+`node scripts/test-titanic-bookings.cjs` 驗證合成私密備註解析、三視圖摘要、登入閘、登出清除及原Feed資料不變；`node scripts/test-booking-duration-ui.cjs` 使用外置 `jsdom@26.1.0`，驗證真實單堂／批次／逐堂input及change事件、手動結束時間、已存活動、全日、跨午夜拒絕及提交payload。沒有使用真實活動或更表作增刪改測試，不更新Apps Script／Firebase／原Vercel網站或廣告Dashboard。

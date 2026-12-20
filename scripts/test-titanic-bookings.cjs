@@ -244,4 +244,61 @@ assert.deepEqual(network, []); assert.deepEqual(storageWrites, []); assert.deepE
 assert.equal(context.document.body.children.length, 0);
 assert.ok(!walk(get('timeline-grid')).some(element => element.textContent.includes('SYNTHETIC_PRIVATE')));
 pass('five IDs/raw fixtures/feed records remain unchanged; zero rendering Calendar/roster/storage writes, zero network calls, no private metadata rendered');
+
+// Private fixtures are deliberately synthetic; never copy customer phone/email into Git.
+context.__privateRemark = [
+  '預約編號：SYNTHETIC-ID', '姓名：SYNTHETIC-NAME', '電話：+85200000000',
+  '電郵：synthetic@example.invalid', '日期／時間：2026-12-13 10:00（香港時間）',
+  '人數：2', '結束時間未提供', '鐵達尼號沉浸式體驗 × 2位｜HK$760.00',
+  'Titanic 香水 × 1件｜HK$100.00', '合計：HK$860.00'
+].join('\r\n');
+const summary = plain(run('parseTitanicBookingRemark(__privateRemark, "鐵達尼體驗預約｜1人")'));
+assert.deepEqual(summary, {
+  event: '鐵達尼號沉浸式體驗', phone: '+85200000000', quantity: '2',
+  text: 'Event：鐵達尼號沉浸式體驗｜Phone Number：+85200000000｜人數 x2'
+});
+assert.equal(run('parseTitanicBookingRemark("", "鐵達尼體驗預約｜1人")'), null);
+assert.equal(run('parseTitanicBookingRemark("電話：0000 0000", "鐵達尼體驗預約｜3人").quantity'), '3');
+assert.equal(run('parseTitanicBookingRemark("人數：1", "鐵達尼體驗預約｜1人").phone'), '');
+assert.equal(run('parseTitanicBookingRemark("Event: Titanic Experience\\nPhone Number: +85200000000\\nParticipants: 4").text'),
+  'Event：Titanic Experience｜Phone Number：+85200000000｜人數 x4');
+assert.equal(run('parseTitanicBookingRemark("人數：0", "鐵達尼體驗預約｜3人").quantity'), '3');
+assert.ok(!summary.text.includes('香水')); assert.ok(!summary.text.includes('SYNTHETIC-NAME'));
+assert.ok(!summary.text.includes('example.invalid')); assert.ok(!summary.text.includes('HK$'));
+pass('labelled private remark parser selects booked experience, exact phone and headcount, excluding add-ons/identity/prices; missing fields never invented');
+
+const withNotes = { ...bookings[0], hasRemark: true, remark: context.__privateRemark, phone: '+85200000000' };
+usePayload([withNotes]);
+assert.equal(run('getTitanicBookingSummary(getAllEvents()[0])'), null);
+assert.ok(!cards()[0]['aria-label'].includes('00000000'));
+run('remarkCache.set(remarkKey(getAllEvents()[0]), __privateRemark);');
+assert.equal(run('getTitanicBookingSummary(getAllEvents()[0])'), null, 'Cached remark still requires approved auth');
+run('const originalApprovedCloudUser = approvedCloudUser; approvedCloudUser = () => true; renderCurrentView();');
+assert.equal(walk(cards()[0]).find(element => element.classes.has('event-card-title')).textContent, summary.text);
+assert.ok(cards()[0]['aria-label'].includes(summary.text));
+assert.ok(cards()[0].title.includes(summary.text));
+assert.ok(!walk(cards()[0]).some(element => element.classes.has('timeline-event-remark')),
+  'Titanic cards show concise summary; full original notes remain in the editor');
+assert.equal(run('getTitanicBookingSummary({type:"Visit",title:"普通預約"})'), null);
+run('activeMainView = "agenda"; renderCurrentView();');
+assert.ok(get('agenda-list').innerHTML.includes(summary.text));
+run('activeMainView = "month"; renderCurrentView();');
+assert.ok(get('month-grid').children.some(element => element.innerHTML.includes(summary.text)));
+assert.ok(get('month-grid').children.some(element => element.innerHTML.includes('whitespace-normal')));
+assert.equal(run('getAllEvents()[0].title'), withNotes.title, 'Display never overwrites source title');
+assert.equal(run('getAllEvents()[0].endTime'), '', 'Summary never supplies a write duration');
+assert.equal(run('getAllEvents()[0].remark'), undefined, 'Public feed notes are still stripped');
+pass('only approved in-memory notes produce matching timeline/accessible/list/month summaries, with wrapping and unchanged Calendar source data');
+
+run('approvedCloudUser = originalApprovedCloudUser; clearPrivateRemarks();');
+assert.equal(run('remarkCache.size'), 0);
+assert.equal(run('getTitanicBookingSummary(getAllEvents()[0])'), null);
+assert.ok(!get('month-grid').children.some(element => element.innerHTML.includes('00000000')));
+run('activeMainView = "agenda"; renderCurrentView();');
+assert.ok(!get('agenda-list').innerHTML.includes('00000000'));
+run('activeMainView = "7day"; renderCurrentView();');
+assert.ok(!cards()[0]['aria-label'].includes('00000000'));
+assert.deepEqual(network, []); assert.deepEqual(storageWrites, []); assert.deepEqual(dataWrites, []);
+assert.equal(JSON.stringify([bookings, unrelated]), rawBaseline);
+pass('logout clears summary and private cache; subsequent views reveal no phone, with zero service/storage/Calendar writes');
 console.log(`\n${checks} offline Titanic-booking checks passed. Five synthetic IDs only; no real service contacted.`);
