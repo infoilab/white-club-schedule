@@ -6675,8 +6675,11 @@
       const event = valueOf(/^(?:活動|Event)\s*[:：]\s*(.+)$/i)
         || (item ? item.replace(/\s*[×x]\s*[1-9]\d*\s*位.*$/i, '').trim() : '')
         || '鐵達尼體驗預約';
+      const compactPhone = phone.replace(/[\s()-]/g, '');
+      const displayPhone = /^(?:\+?852)?\d{8}$/.test(compactPhone)
+        ? compactPhone.replace(/^\+?852(?=\d{8}$)/, '') : phone;
       return { event, phone, quantity,
-        text: `Event：${event}｜Phone Number：${phone || '未提供'}｜人數 ${quantity ? `x${quantity}` : '未提供'}` };
+        text: `${event}｜${displayPhone || '未提供'}｜ ${quantity ? `x${quantity}` : '未提供'}` };
     }
 
     function getTitanicBookingSummary(ev) {

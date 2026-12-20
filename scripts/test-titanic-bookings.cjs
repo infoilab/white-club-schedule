@@ -255,13 +255,21 @@ context.__privateRemark = [
 const summary = plain(run('parseTitanicBookingRemark(__privateRemark, "鐵達尼體驗預約｜1人")'));
 assert.deepEqual(summary, {
   event: '鐵達尼號沉浸式體驗', phone: '+85200000000', quantity: '2',
-  text: 'Event：鐵達尼號沉浸式體驗｜Phone Number：+85200000000｜人數 x2'
+  text: '鐵達尼號沉浸式體驗｜00000000｜ x2'
 });
 assert.equal(run('parseTitanicBookingRemark("", "鐵達尼體驗預約｜1人")'), null);
 assert.equal(run('parseTitanicBookingRemark("電話：0000 0000", "鐵達尼體驗預約｜3人").quantity'), '3');
 assert.equal(run('parseTitanicBookingRemark("人數：1", "鐵達尼體驗預約｜1人").phone'), '');
 assert.equal(run('parseTitanicBookingRemark("Event: Titanic Experience\\nPhone Number: +85200000000\\nParticipants: 4").text'),
-  'Event：Titanic Experience｜Phone Number：+85200000000｜人數 x4');
+  'Titanic Experience｜00000000｜ x4');
+for (const phone of ['0000 0000', '85200000000', '+852 0000-0000', '(+852) 0000 0000']) {
+  context.__phoneRemark = `Event: Titanic Experience\n電話：${phone}\n人數：1`;
+  assert.equal(run('parseTitanicBookingRemark(__phoneRemark).text'), 'Titanic Experience｜00000000｜ x1');
+  assert.equal(run('parseTitanicBookingRemark(__phoneRemark).phone'), phone, 'Original phone is never rewritten');
+}
+assert.equal(run('parseTitanicBookingRemark("Event: Titanic Experience\\nPhone: +44 7700 900000\\n人數：1").text'),
+  'Titanic Experience｜+44 7700 900000｜ x1');
+assert.equal(run('parseTitanicBookingRemark("人數：1", "鐵達尼體驗預約｜1人").text'), '鐵達尼體驗預約｜未提供｜ x1');
 assert.equal(run('parseTitanicBookingRemark("人數：0", "鐵達尼體驗預約｜3人").quantity'), '3');
 assert.ok(!summary.text.includes('香水')); assert.ok(!summary.text.includes('SYNTHETIC-NAME'));
 assert.ok(!summary.text.includes('example.invalid')); assert.ok(!summary.text.includes('HK$'));
