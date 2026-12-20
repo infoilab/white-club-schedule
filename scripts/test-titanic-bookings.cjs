@@ -246,67 +246,173 @@ assert.ok(!walk(get('timeline-grid')).some(element => element.textContent.includ
 pass('five IDs/raw fixtures/feed records remain unchanged; zero rendering Calendar/roster/storage writes, zero network calls, no private metadata rendered');
 
 // Private fixtures are deliberately synthetic; never copy customer phone/email into Git.
-context.__privateRemark = [
-  '預約編號：SYNTHETIC-ID', '姓名：SYNTHETIC-NAME', '電話：+85200000000',
+const privateRemark = [
+  '預約編號：TT-SYNTHETIC-ALL', '姓名：SYNTHETIC-NAME', '電話：00000000',
   '電郵：synthetic@example.invalid', '日期／時間：2026-12-13 10:00（香港時間）',
-  '人數：2', '結束時間未提供', '鐵達尼號沉浸式體驗 × 2位｜HK$760.00',
+  '人數：2', '結束時間未提供', '鐵達尼號沉浸式體驗 × 2位｜HK$600.00',
+  '頭等艙餐飲體驗 × 2人｜HK$160.00',
   'Titanic 香水 × 1件｜HK$100.00', '合計：HK$860.00'
 ].join('\r\n');
-const summary = plain(run('parseTitanicBookingRemark(__privateRemark, "鐵達尼體驗預約｜1人")'));
+const parseRemark = (remark, title = '') => {
+  context.__parseRemark = remark; context.__parseTitle = title;
+  return plain(run('parseTitanicBookingRemark(__parseRemark, __parseTitle)'));
+};
+const summary = parseRemark(privateRemark, '鐵達尼體驗預約｜1人');
+const expectedSummaryText = '鐵達尼號沉浸式體驗 ｜頭等艙餐飲體驗 ｜Titanic 香水 × 1件 ｜合計：HK$860.00';
 assert.deepEqual(summary, {
-  event: '鐵達尼號沉浸式體驗', phone: '+85200000000', quantity: '2',
-  text: '鐵達尼號沉浸式體驗｜00000000｜ x2'
+  event: '鐵達尼號沉浸式體驗',
+  items: ['鐵達尼號沉浸式體驗', '頭等艙餐飲體驗', 'Titanic 香水 × 1件'],
+  total: 'HK$860.00', phone: '00000000', quantity: '2', text: expectedSummaryText
 });
-assert.equal(run('parseTitanicBookingRemark("", "鐵達尼體驗預約｜1人")'), null);
-assert.equal(run('parseTitanicBookingRemark("電話：0000 0000", "鐵達尼體驗預約｜3人").quantity'), '3');
-assert.equal(run('parseTitanicBookingRemark("人數：1", "鐵達尼體驗預約｜1人").phone'), '');
-assert.equal(run('parseTitanicBookingRemark("Event: Titanic Experience\\nPhone Number: +85200000000\\nParticipants: 4").text'),
-  'Titanic Experience｜00000000｜ x4');
-for (const phone of ['0000 0000', '85200000000', '+852 0000-0000', '(+852) 0000 0000']) {
-  context.__phoneRemark = `Event: Titanic Experience\n電話：${phone}\n人數：1`;
-  assert.equal(run('parseTitanicBookingRemark(__phoneRemark).text'), 'Titanic Experience｜00000000｜ x1');
-  assert.equal(run('parseTitanicBookingRemark(__phoneRemark).phone'), phone, 'Original phone is never rewritten');
+for (const privateValue of ['00000000', 'SYNTHETIC-NAME', 'example.invalid', 'TT-SYNTHETIC-ALL', 'HK$600.00', 'HK$160.00', 'HK$100.00', '× 2', '人數']) {
+  assert.ok(!summary.text.includes(privateValue), privateValue);
 }
-assert.equal(run('parseTitanicBookingRemark("Event: Titanic Experience\\nPhone: +44 7700 900000\\n人數：1").text'),
-  'Titanic Experience｜+44 7700 900000｜ x1');
-assert.equal(run('parseTitanicBookingRemark("人數：1", "鐵達尼體驗預約｜1人").text'), '鐵達尼體驗預約｜未提供｜ x1');
-assert.equal(run('parseTitanicBookingRemark("人數：0", "鐵達尼體驗預約｜3人").quantity'), '3');
-assert.ok(!summary.text.includes('香水')); assert.ok(!summary.text.includes('SYNTHETIC-NAME'));
-assert.ok(!summary.text.includes('example.invalid')); assert.ok(!summary.text.includes('HK$'));
-pass('labelled private remark parser selects booked experience, exact phone and headcount, excluding add-ons/identity/prices; missing fields never invented');
+pass('all three purchased products appear in exact source order and required spacing; authorized card summary includes raw total, never phone/headcount/identity/item prices');
 
-const withNotes = { ...bookings[0], hasRemark: true, remark: context.__privateRemark, phone: '+85200000000' };
-usePayload([withNotes]);
-assert.equal(run('getTitanicBookingSummary(getAllEvents()[0])'), null);
-assert.ok(!cards()[0]['aria-label'].includes('00000000'));
-run('remarkCache.set(remarkKey(getAllEvents()[0]), __privateRemark);');
-assert.equal(run('getTitanicBookingSummary(getAllEvents()[0])'), null, 'Cached remark still requires approved auth');
-run('const originalApprovedCloudUser = approvedCloudUser; approvedCloudUser = () => true; renderCurrentView();');
-assert.equal(walk(cards()[0]).find(element => element.classes.has('event-card-title')).textContent, summary.text);
-assert.ok(cards()[0]['aria-label'].includes(summary.text));
-assert.ok(cards()[0].title.includes(summary.text));
-assert.ok(!walk(cards()[0]).some(element => element.classes.has('timeline-event-remark')),
-  'Titanic cards show concise summary; full original notes remain in the editor');
-assert.equal(run('getTitanicBookingSummary({type:"Visit",title:"普通預約"})'), null);
-run('activeMainView = "agenda"; renderCurrentView();');
-assert.ok(get('agenda-list').innerHTML.includes(summary.text));
-run('activeMainView = "month"; renderCurrentView();');
-assert.ok(get('month-grid').children.some(element => element.innerHTML.includes(summary.text)));
-assert.ok(get('month-grid').children.some(element => element.innerHTML.includes('whitespace-normal')));
-assert.equal(run('getAllEvents()[0].title'), withNotes.title, 'Display never overwrites source title');
-assert.equal(run('getAllEvents()[0].endTime'), '', 'Summary never supplies a write duration');
-assert.equal(run('getAllEvents()[0].remark'), undefined, 'Public feed notes are still stripped');
-pass('only approved in-memory notes produce matching timeline/accessible/list/month summaries, with wrapping and unchanged Calendar source data');
+const diningRemark = '預約編號：TT-SYNTHETIC-DINING\n電話：00000000\n人數：3\n頭等艙餐飲體驗 × 3位｜HK$240.00\n合計：HK$240.00';
+const perfumeRemark = '預約編號：TT-SYNTHETIC-PERFUME\n電話：00000000\nTitanic 香水 × 2瓶｜HK$200.00\n合計：HK$200.00';
+assert.deepEqual(parseRemark(diningRemark), {
+  event: '頭等艙餐飲體驗', items: ['頭等艙餐飲體驗'], total: 'HK$240.00',
+  phone: '00000000', quantity: '3', text: '頭等艙餐飲體驗 ｜合計：HK$240.00'
+});
+assert.deepEqual(parseRemark(perfumeRemark, '鐵達尼體驗預約｜4人'), {
+  event: 'Titanic 香水', items: ['Titanic 香水 × 2瓶'], total: 'HK$200.00',
+  phone: '00000000', quantity: '4', text: 'Titanic 香水 × 2瓶 ｜合計：HK$200.00'
+});
+for (const remark of [diningRemark, perfumeRemark]) assert.ok(!parseRemark(remark).text.includes('沉浸式'), 'Never invent an experience');
+for (const unit of ['件', '份', '瓶', '套']) {
+  const result = parseRemark(`Titanic 商品 × 3${unit}｜HK$12.34`);
+  assert.deepEqual(result.items, [`Titanic 商品 × 3${unit}`]);
+  assert.equal(result.text, `Titanic 商品 × 3${unit}`);
+  assert.equal(result.total, '');
+}
+for (const unit of ['位', '人']) assert.equal(parseRemark(`頭等艙餐飲體驗 × 2${unit}｜HK$80.00`).text, '頭等艙餐飲體驗');
+pass('pure dining and pure perfume stay pure; experience/dining 位/人 hide quantities while 件/份/瓶/套 retain × Nunit and never invent a total');
+
+for (const remark of ['', '  \r\n ', '電話：00000000', '人數：2', '合計：HK$860.00', '預約編號：TT-SYNTHETIC-EMPTY\n合計：HK$999.99', 'Titanic 香水｜HK$100.00']) {
+  assert.equal(parseRemark(remark, '鐵達尼體驗預約｜3人'), null, remark || '<empty>');
+}
+assert.deepEqual(parseRemark('Event: Titanic Experience\nPhone Number: 00000000\nParticipants: 4'), {
+  event: 'Titanic Experience', items: ['Titanic Experience'], total: '',
+  phone: '00000000', quantity: '4', text: 'Titanic Experience'
+});
+assert.equal(parseRemark('活動：頭等艙餐飲體驗\n合計：HK$17.23').text, '頭等艙餐飲體驗 ｜合計：HK$17.23');
+assert.equal(parseRemark('Event: Explicit fallback\nTitanic 香水 × 1件｜HK$100.00').event, 'Titanic 香水', 'First purchased item overrides Event label');
+assert.deepEqual(parseRemark('Event: Explicit fallback\nTitanic 香水 × 1件｜HK$100.00').items, ['Titanic 香水 × 1件']);
+assert.equal(parseRemark('人數：0\nEvent: Titanic Experience', '鐵達尼體驗預約｜3人').quantity, '3');
+assert.equal(parseRemark('Event: Titanic Experience').phone, '');
+assert.equal(parseRemark('Event: Titanic Experience').quantity, '');
+for (const phone of ['00000000', '0000 0000', '+852 0000-0000', '(+852) 0000 0000']) {
+  const result = parseRemark(`Event: Titanic Experience\n電話：${phone}\n人數：1`);
+  assert.equal(result.phone, phone, 'Original labelled phone is never rewritten');
+  assert.equal(result.text, 'Titanic Experience');
+}
+pass('empty/metadata-only/total-only notes return null; explicit Event is only an item fallback and phone/headcount remain original private metadata');
+
+const reordered = parseRemark('Titanic 香水 × 1件｜HK$100.00\n頭等艙餐飲體驗 × 2人｜HK$160.00\n鐵達尼號沉浸式體驗 × 2位｜HK$600.00\n合計：HK$941.27');
+assert.deepEqual(reordered.items, ['Titanic 香水 × 1件', '頭等艙餐飲體驗', '鐵達尼號沉浸式體驗']);
+assert.equal(reordered.event, 'Titanic 香水');
+assert.equal(reordered.total, 'HK$941.27');
+assert.equal(reordered.text, 'Titanic 香水 × 1件 ｜頭等艙餐飲體驗 ｜鐵達尼號沉浸式體驗 ｜合計：HK$941.27');
+assert.equal(parseRemark(privateRemark.replace('合計：HK$860.00', '')).text, summary.items.join(' ｜'));
+assert.equal(parseRemark('合計：HK$1234.56\nTitanic 香水 × 1件｜HK$100.00').text, 'Titanic 香水 × 1件 ｜合計：HK$1234.56');
+pass('all purchased items preserve arbitrary source order; totals are copied verbatim, not fixed to HK$860.00 or computed from item prices');
+
+const escapeExpected = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const unsafeName = '<img src=x onerror="SYNTHETIC_XSS"> & "Titanic" \'test\'';
+const unsafeRemark = `預約編號：TT-SYNTHETIC-XSS\n電話：00000000\n${unsafeName} × 1件｜HK$100.00\n合計：HK$123.45`;
+const unsafeText = `${unsafeName} × 1件 ｜合計：HK$123.45`;
+const privateEvents = freeze([
+  { ...bookings[0], hasRemark: true, remark: privateRemark, phone: '00000000', email: 'synthetic@example.invalid' },
+  { ...bookings[1], id: 'synthetic-original-dining', title: '頭等艙餐飲體驗（原始標題）', hasRemark: true, remark: diningRemark },
+  { ...bookings[2], id: 'synthetic-original-perfume', title: 'Titanic 香水（原始標題）', hasRemark: true, remark: perfumeRemark },
+  { ...bookings[3], id: 'synthetic-xss', hasRemark: true, remark: unsafeRemark }
+]);
+const privateRawBaseline = JSON.stringify(privateEvents);
+usePayload(privateEvents);
+const privateNormalizedBaseline = JSON.stringify(plain(run('getAllEvents()')));
+context.__privateNotes = Object.fromEntries(privateEvents.map(ev => [ev.id, ev.remark]));
+run('getAllEvents().forEach(ev => remarkCache.set(remarkKey(ev), __privateNotes[ev.id]));');
+const viewHTML = view => view === 'agenda' ? get('agenda-list').innerHTML : get('month-grid').children.map(element => element.innerHTML).join('');
+const renderView = view => { context.__view = view; run('activeMainView = __view; renderCurrentView();'); };
+for (const view of ['7day', 'agenda', 'month']) {
+  renderView(view);
+  assert.equal(run('getAllEvents().every(ev => getTitanicBookingSummary(ev) === null)'), true, 'Cached notes require approved authentication');
+  if (view === '7day') {
+    for (const ev of privateEvents) assert.equal(walk(cards().find(card => card.dataset.evId === ev.id)).find(element => element.classes.has('event-card-title')).textContent, ev.title);
+  } else for (const ev of privateEvents) assert.ok(viewHTML(view).includes(escapeExpected(ev.title)));
+  const displayed = view === '7day' ? walk(get('timeline-grid')).map(element => `${element.textContent} ${element['aria-label'] || ''} ${element.title || ''}`).join('\n') : viewHTML(view);
+  for (const secret of ['00000000', 'HK$860.00', 'SYNTHETIC-NAME', 'SYNTHETIC_XSS']) assert.ok(!displayed.includes(secret), `${view}: ${secret}`);
+}
+pass('unauthenticated users see original titles in timeline/agenda/month even with populated private cache; no summary/private metadata leaks');
+
+run('const originalApprovedCloudUser = approvedCloudUser; approvedCloudUser = () => true;');
+const summaryFor = (ev, remark) => {
+  context.__summaryEvent = ev; context.__summaryNote = remark;
+  run('remarkCache.set(remarkKey(__summaryEvent), __summaryNote);');
+  return plain(run('getTitanicBookingSummary(__summaryEvent)'));
+};
+const originalTitleEvent = freeze({ ...bookings[0], id: 'synthetic-original-gate', title: '原始 Titanic 商品預約' });
+assert.equal(summaryFor(originalTitleEvent, privateRemark).text, expectedSummaryText);
+for (const remark of [privateRemark.replace('TT-SYNTHETIC-ALL', 'SYNTHETIC-ID'), privateRemark.replace('預約編號：TT-SYNTHETIC-ALL\r\n', ''), '預約編號：TT-SYNTHETIC-FALLBACK\nEvent: Titanic Experience', '預約編號：TT-SYNTHETIC-EMPTY\n合計：HK$860.00', '預約編號：TT-SYNTHETIC-METADATA\n姓名：SYNTHETIC-NAME × 1件｜HK$100.00', '預約編號：TT-SYNTHETIC-EVENT\nEvent: Titanic Experience × 1位｜HK$100.00']) {
+  assert.equal(summaryFor(originalTitleEvent, remark), null, 'Original title requires labelled TT- reservation AND actual quantity product items');
+}
+assert.equal(summaryFor(bookings[0], privateRemark.replace('TT-SYNTHETIC-ALL', 'SYNTHETIC-ID')).text, expectedSummaryText, 'Exact generic title retains existing eligibility');
+assert.equal(summaryFor(bookings[0], 'Event: Titanic Experience').text, 'Titanic Experience', 'Exact generic title may use explicit Event fallback');
+assert.equal(summaryFor({ ...bookings[0], id: 'synthetic-unrelated-title', title: '普通預約' }, 'Event: Titanic Experience'), null);
+assert.equal(style(originalTitleEvent).key, 'Visit');
+assert.equal(time(originalTitleEvent), '10:00（未提供結束時間）');
+context.__classificationEvent = originalTitleEvent;
+assert.equal(run('isTitanicBooking(__classificationEvent)'), false);
+pass('authenticated original titles require labelled TT- and quantity products; exact generic title support remains, with classification/default-duration unchanged');
+
+// Restore every display fixture after the eligibility probes; only in-memory synthetic notes are touched.
+run('getAllEvents().forEach(ev => remarkCache.set(remarkKey(ev), __privateNotes[ev.id]));');
+const displayedSummaries = [expectedSummaryText, '頭等艙餐飲體驗 ｜合計：HK$240.00', 'Titanic 香水 × 2瓶 ｜合計：HK$200.00', unsafeText];
+for (const view of ['7day', 'agenda', 'month']) {
+  renderView(view);
+  for (const [index, ev] of privateEvents.entries()) {
+    assert.equal(summaryFor(ev, ev.remark).text, displayedSummaries[index]);
+    if (view === '7day') {
+      const card = cards().find(element => element.dataset.evId === ev.id);
+      const title = walk(card).find(element => element.classes.has('event-card-title'));
+      assert.equal(title.textContent, displayedSummaries[index]);
+      assert.equal(title.innerHTML, '', 'Timeline title uses textContent, never an HTML sink');
+      assert.ok(card['aria-label'].includes(displayedSummaries[index]));
+      assert.ok(card.title.includes(displayedSummaries[index]));
+      assert.ok(!walk(card).some(element => element.classes.has('timeline-event-remark')), 'Full private notes stay out of summary cards');
+    } else assert.ok(viewHTML(view).includes(escapeExpected(displayedSummaries[index])), `${view}: ${ev.id}`);
+  }
+  if (view !== '7day') {
+    const markup = viewHTML(view);
+    assert.ok(markup.includes('&lt;img src=x onerror=&quot;SYNTHETIC_XSS&quot;&gt; &amp; &quot;Titanic&quot; &#39;test&#39;'));
+    assert.ok(!markup.includes(unsafeName));
+    assert.ok(!/<img\b|<script\b/i.test(markup), 'Product markup must not become executable HTML');
+  }
+  const displayed = view === '7day' ? walk(get('timeline-grid')).map(element => `${element.textContent} ${element['aria-label'] || ''} ${element.title || ''}`).join('\n') : viewHTML(view);
+  for (const secret of ['00000000', 'SYNTHETIC-NAME', 'example.invalid', '預約編號', '人數：']) assert.ok(!displayed.includes(secret), `${view}: ${secret}`);
+}
+assert.ok(viewHTML('month').includes('whitespace-normal'));
+assert.equal(JSON.stringify(privateEvents), privateRawBaseline);
+assert.equal(JSON.stringify(plain(run('getAllEvents()'))), privateNormalizedBaseline);
+assert.equal(run('getAllEvents().every(ev => ev.endTime === "" && ev.type === "Visit" && ev.remark === undefined && ev.description === undefined && ev.guests === undefined)'), true);
+pass('approved all-product/pure-product summaries agree across all three views and accessible labels; agenda/month escape XSS and timeline uses textContent; source metadata stays immutable');
 
 run('approvedCloudUser = originalApprovedCloudUser; clearPrivateRemarks();');
 assert.equal(run('remarkCache.size'), 0);
-assert.equal(run('getTitanicBookingSummary(getAllEvents()[0])'), null);
-assert.ok(!get('month-grid').children.some(element => element.innerHTML.includes('00000000')));
-run('activeMainView = "agenda"; renderCurrentView();');
-assert.ok(!get('agenda-list').innerHTML.includes('00000000'));
-run('activeMainView = "7day"; renderCurrentView();');
-assert.ok(!cards()[0]['aria-label'].includes('00000000'));
+for (const view of ['month', 'agenda', '7day']) {
+  renderView(view);
+  assert.equal(run('getAllEvents().every(ev => getTitanicBookingSummary(ev) === null)'), true);
+  const displayed = view === '7day' ? walk(get('timeline-grid')).map(element => `${element.textContent} ${element['aria-label'] || ''} ${element.title || ''}`).join('\n') : viewHTML(view);
+  for (const secret of ['00000000', 'HK$860.00', 'HK$240.00', 'HK$200.00', 'HK$123.45', 'SYNTHETIC_XSS', 'SYNTHETIC-NAME']) assert.ok(!displayed.includes(secret), `${view}: ${secret}`);
+  for (const ev of privateEvents) {
+    if (view === '7day') assert.equal(walk(cards().find(card => card.dataset.evId === ev.id)).find(element => element.classes.has('event-card-title')).textContent, ev.title);
+    else assert.ok(viewHTML(view).includes(escapeExpected(ev.title)));
+  }
+}
 assert.deepEqual(network, []); assert.deepEqual(storageWrites, []); assert.deepEqual(dataWrites, []);
 assert.equal(JSON.stringify([bookings, unrelated]), rawBaseline);
-pass('logout clears summary and private cache; subsequent views reveal no phone, with zero service/storage/Calendar writes');
-console.log(`\n${checks} offline Titanic-booking checks passed. Five synthetic IDs only; no real service contacted.`);
+assert.equal(JSON.stringify(privateEvents), privateRawBaseline);
+assert.equal(JSON.stringify(plain(run('getAllEvents()'))), privateNormalizedBaseline);
+pass('logout clears private cache and summaries from timeline/agenda/month; raw/feed metadata stay unchanged, with zero network/storage/Calendar/Firebase writes');
+console.log(`\n${checks} offline Titanic-booking checks passed. Synthetic fixtures only; no real service contacted.`);

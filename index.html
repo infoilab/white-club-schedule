@@ -6663,6 +6663,11 @@
       return /^鐵達尼體驗預約｜[1-9]\d*人$/.test(ev?.title || '');
     }
 
+    function parseBookingPurchaseLine(line) {
+      if (/^(?:預約編號|姓名|電話|電郵|日期(?:\s*[／/]\s*時間)?|時間|人數|活動|合計|總計|職員管理|Booking(?:\s*(?:ID|Number))?|Name|Phone(?:\s*(?:Number|Num))?|Email|Date|Time|Guests|Participants|Event|Total)\s*[:：]/i.test(line)) return null;
+      return line.split(/[｜|]/, 1)[0].trim().match(/^(.+?)\s*[×x]\s*([1-9]\d*)\s*(位|人|件|份|瓶|套|次|張|個|盒|支|杯|包)\s*$/i);
+    }
+
     // 只解析已驗證登入後、記憶體內的私密備註；不改寫標題或公開 Feed。
     function parseTitanicBookingRemark(remark, title = '') {
       const lines = String(remark || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
@@ -6671,20 +6676,28 @@
       const phone = valueOf(/^(?:電話|Phone(?:\s*(?:Number|Num))?)\s*[:：]\s*(.*)$/i);
       const headcount = valueOf(/^(?:人數|Guests|Participants)\s*[:：]\s*([1-9]\d*)\s*(?:人|位)?$/i);
       const quantity = headcount || String(title).match(/｜([1-9]\d*)人$/)?.[1] || '';
-      const item = lines.find(line => /(?:鐵達尼|Titanic)/i.test(line) && /[×x]\s*[1-9]\d*\s*位(?:\s*｜|\s*$)/i.test(line));
-      const event = valueOf(/^(?:活動|Event)\s*[:：]\s*(.+)$/i)
-        || (item ? item.replace(/\s*[×x]\s*[1-9]\d*\s*位.*$/i, '').trim() : '')
-        || '鐵達尼體驗預約';
-      const compactPhone = phone.replace(/[\s()-]/g, '');
-      const displayPhone = /^(?:\+?852)?\d{8}$/.test(compactPhone)
-        ? compactPhone.replace(/^\+?852(?=\d{8}$)/, '') : phone;
-      return { event, phone, quantity,
-        text: `${event}｜${displayPhone || '未提供'}｜ ${quantity ? `x${quantity}` : '未提供'}` };
+      // 每行購買明細：名稱 × 數量單位｜單項價格。不限於沉浸式，亦不將個人欄位當品項。
+      const purchases = lines.map(parseBookingPurchaseLine).filter(Boolean);
+      const items = purchases.map(match => {
+        const name = match[1].trim();
+        return /^(?:位|人)$/.test(match[3]) ? name : `${name} × ${match[2]}${match[3]}`;
+      });
+      const event = purchases[0]?.[1]?.trim() || valueOf(/^(?:活動|Event)\s*[:：]\s*(.+)$/i);
+      if (!items.length && event) items.push(event);
+      // 沒有購買明細時保留 Calendar 原標題，不能憑標題或人數補上不存在的體驗。
+      if (!items.length) return null;
+      const total = valueOf(/^(?:合計|總計|Total)\s*[:：]\s*(.+)$/i);
+      return { event, items, total, phone, quantity,
+        text: [...items, ...(total ? [`合計：${total}`] : [])].join(' ｜') };
     }
 
     function getTitanicBookingSummary(ev) {
-      if (!isTitanicBooking(ev)) return null;
-      return parseTitanicBookingRemark(getTimelineRemarkText(ev), ev.title);
+      const remark = getTimelineRemarkText(ev);
+      // 舊通用標題之外，亦認得有 TT 預約編號及購買明細的訂單；普通歷史講座不受影響。
+      if (!isTitanicBooking(ev) && !/^(?:預約編號|Booking(?:\s*(?:ID|Number))?)\s*[:：]\s*TT-[A-Z0-9-]+\s*$/im.test(remark)) return null;
+      const summary = parseTitanicBookingRemark(remark, ev.title);
+      if (!isTitanicBooking(ev) && !String(remark).split(/\r?\n/).some(line => parseBookingPurchaseLine(line.trim()))) return null;
+      return summary;
     }
 
     function getTypeStyle(ev) {
