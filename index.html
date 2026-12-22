@@ -120,6 +120,21 @@
     }
     .booking-mode-tab[aria-selected="false"] { color: #475569; }
 
+    /* AI 截圖核對：相似活動使用紅色警示，放大文字但不改寫入流程。 */
+    #ai-calendar-result-list .ai-calendar-section-heading { font-size: 18px; line-height: 26px; overflow-wrap: anywhere; }
+    #ai-calendar-similar-section.has-similar-events .ai-calendar-section-heading { color: #b91c1c; }
+    #ai-calendar-result-list .ai-calendar-status { font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
+    #ai-calendar-result-list .ai-calendar-originals {
+      background: #fef2f2; border: 2px solid #fca5a5; border-left: 5px solid #dc2626;
+      padding: 14px 16px; font-size: 16px; line-height: 24px; overflow-wrap: anywhere;
+    }
+    #ai-calendar-result-list .ai-calendar-original-heading { color: #b91c1c; font-size: 17px; font-weight: 800; line-height: 26px; }
+    #ai-calendar-result-list .ai-calendar-field-label { font-size: 12px; line-height: 18px; }
+    #ai-calendar-result-list input:not([type="checkbox"]),
+    #ai-calendar-result-list select,
+    #ai-calendar-result-list button { font-size: 14px; line-height: 20px; }
+    #ai-calendar-result-list fieldset { font-size: 13px; line-height: 20px; }
+
     .event-card:focus-visible {
       outline: 2px solid #2563eb;
       outline-offset: 2px;
@@ -6037,7 +6052,7 @@
         const originals = line.querySelector('.ai-calendar-originals');
         if (originals) {
           originals.replaceChildren(); originals.classList.toggle('hidden', !similar);
-          const heading = document.createElement('p'); heading.className = 'font-bold text-amber-800'; heading.textContent = matches.length ? `同月原活動（${matches.length} 項）— 請比較上方辨識／修改後資料` : '圖片內重複／相似項目 — 請核對是否不同場次'; originals.appendChild(heading);
+          const heading = document.createElement('p'); heading.className = 'ai-calendar-original-heading'; heading.textContent = matches.length ? `同月已有相似活動（${matches.length} 項）— 請比較上方辨識／修改後資料` : '圖片內重複／相似項目 — 請核對是否不同場次'; originals.appendChild(heading);
           matches.forEach(event => { const detail = document.createElement('p'); detail.className = 'whitespace-pre-line break-words mt-2 text-slate-700'; detail.textContent = describeAiCalendarEvent(event); originals.appendChild(detail); });
         }
         const addButton = line.querySelector('.ai-calendar-add');
@@ -6063,7 +6078,7 @@
         if (retry) { retry.classList.toggle('hidden', !row._importUncertain); retry.disabled = aiCalendarImporting || aiCalendarRecognizing; }
         if (status) {
           status.textContent = duplicate.message;
-          status.className = 'ai-calendar-status text-[10px] font-bold ' + (duplicate.kind.startsWith('exact') ? 'text-rose-700' : duplicate.kind.startsWith('possible') ? 'text-amber-700' : duplicate.kind === 'incomplete' ? 'text-slate-500' : 'text-emerald-700');
+          status.className = 'ai-calendar-status font-bold ' + (duplicate.kind.startsWith('exact') || duplicate.kind.startsWith('possible') ? 'text-red-700' : duplicate.kind === 'incomplete' ? 'text-slate-500' : 'text-emerald-700');
         }
       });
       const exactCount = aiCalendarRows.filter(row => row._duplicateKind?.startsWith('exact')).length;
@@ -6077,6 +6092,7 @@
         const count = document.getElementById(`ai-calendar-${key}-count`);
         if (count) count.textContent = String(group?.children.length || 0);
         document.getElementById(`ai-calendar-${key}-empty`)?.classList.toggle('hidden', Boolean(group?.children.length));
+        if (key === 'similar') document.getElementById('ai-calendar-similar-section')?.classList.toggle('has-similar-events', Boolean(group?.children.length));
       });
       if (aiCalendarPendingReview) aiCalendarModal?.querySelectorAll('button, input, select').forEach(control => { control.disabled = true; });
       if (aiCalendarConfirmBtn) aiCalendarConfirmBtn.disabled = aiCalendarImporting || aiCalendarRecognizing || aiCalendarPendingReview || aiCalendarCheckFailed || !eligibleCount;
@@ -6089,7 +6105,8 @@
       aiCalendarResultList.replaceChildren();
       [['new', '新增', '尚未找到同月相似活動'], ['similar', '自動檢查同月重複／相似 EVENT', '未找到重複／相似項目']].forEach(([key, title, emptyText]) => {
         const section = document.createElement('section'); section.className = 'space-y-2 min-w-0';
-        const heading = document.createElement('h4'); heading.className = 'font-black text-sm text-slate-800';
+        section.id = `ai-calendar-${key}-section`;
+        const heading = document.createElement('h4'); heading.className = 'ai-calendar-section-heading font-black text-slate-800';
         heading.append(document.createTextNode(title + '（'));
         const count = document.createElement('span'); count.id = `ai-calendar-${key}-count`; count.textContent = '0'; heading.append(count, document.createTextNode(' 項）'));
         const list = document.createElement('div'); list.id = `ai-calendar-${key}-list`; list.className = 'space-y-2';
@@ -6123,7 +6140,7 @@
           const wrap = document.createElement('label');
           wrap.className = 'flex lg:block flex-col gap-1 min-w-0';
           const label = document.createElement('span');
-          label.className = 'text-[10px] font-bold text-slate-500';
+          label.className = 'ai-calendar-field-label font-bold text-slate-500';
           label.textContent = labelText;
           const input = document.createElement('input');
           input.type = type;
@@ -6207,7 +6224,7 @@
           statusWrap.appendChild(inferred);
         }
         card.appendChild(statusWrap);
-        const originals = document.createElement('div'); originals.className = 'ai-calendar-originals hidden lg:col-span-6 rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs min-w-0';
+        const originals = document.createElement('div'); originals.className = 'ai-calendar-originals hidden lg:col-span-6 rounded-lg min-w-0';
         card.appendChild(originals);
         document.getElementById('ai-calendar-new-list').appendChild(card);
       });

@@ -334,6 +334,11 @@ test('Review board clearly separates new drafts and automatic same-month similar
   assert.equal(cardAt(h,0).parentElement.id,'ai-calendar-similar-list');assert.equal(cardAt(h,1).parentElement.id,'ai-calendar-new-list');
   assert.match(cardAt(h).querySelector('.ai-calendar-originals').textContent,/2026-12-02 18:00–19:00/);
   assert.match(cardAt(h).querySelector('.ai-calendar-originals').textContent,/1\/F 大房/);assert.equal(h.writes.length,0);
+  assert.ok(h.get('ai-calendar-similar-section').classList.contains('has-similar-events'));
+  assert.match(cardAt(h).querySelector('.ai-calendar-original-heading').textContent,/同月已有相似活動（1 項）/);
+  assert.ok(cardAt(h).querySelector('.ai-calendar-status').classList.contains('text-red-700'));
+  assert.ok(!cardAt(h,1).querySelector('.ai-calendar-status').classList.contains('text-red-700'));
+  assert.ok(!isVisible(h.get('ai-calendar-similar-empty')));
 }));
 test('Replacement preview shows old vs new information; return-to-edit and Escape make zero writes',()=>withHarness(async h=>{
   await recognize(h,[h.row('品酒體驗'),h.row('仍待新增')],[originalEvent()]);const before=h.result();
@@ -360,10 +365,20 @@ test('Review snapshots cannot silently write changed draft fields or changed log
 }));
 test('Editing new title/date automatically moves row into or out of the similar review group without writing',()=>withHarness(async h=>{
   await recognize(h,[h.row('全新活動')],[originalEvent()]);assert.equal(cardAt(h).parentElement.id,'ai-calendar-new-list');
+  assert.ok(!h.get('ai-calendar-similar-section').classList.contains('has-similar-events'));
+  assert.ok(isVisible(h.get('ai-calendar-similar-empty')));
   let title=cardAt(h).querySelector('.ai-calendar-title');title.value='品酒體驗';title.dispatchEvent(new h.w.Event('input'));
   assert.equal(cardAt(h).parentElement.id,'ai-calendar-similar-list');assert.equal(h.get('ai-calendar-similar-count').textContent,'1');
+  assert.ok(h.get('ai-calendar-similar-section').classList.contains('has-similar-events'));
+  assert.ok(cardAt(h).querySelector('.ai-calendar-status').classList.contains('text-red-700'));
+  assert.ok(isVisible(cardAt(h).querySelector('.ai-calendar-originals')));
   const date=cardAt(h).querySelector('.ai-calendar-date');date.value='2027-01-15';date.dispatchEvent(new h.w.Event('change'));
   assert.equal(cardAt(h).parentElement.id,'ai-calendar-new-list');assert.equal(h.writes.length,0);
+  assert.equal(h.get('ai-calendar-similar-count').textContent,'0');
+  assert.ok(!h.get('ai-calendar-similar-section').classList.contains('has-similar-events'));
+  assert.ok(!cardAt(h).querySelector('.ai-calendar-status').classList.contains('text-red-700'));
+  assert.ok(!isVisible(cardAt(h).querySelector('.ai-calendar-originals')));
+  assert.ok(isVisible(h.get('ai-calendar-similar-empty')));
 }));
 
 test('Long bracketed subjects with small hook differences are review candidates, never silently merged',()=>withHarness(async h=>{
