@@ -261,7 +261,7 @@ test('End-time-only change allows selecting exact existing event for update',asy
  const h=setup();h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-15',startTime:'19:00',endTime:'20:00',updated:'v1',type:'Event',venues:['2F']}];h.seed([h.row('品酒體驗',{operation:'update-time',targetId:'old',targetUpdated:'v1',endTime:'21:00'})]);assert.equal(h.result()[0]._duplicateKind,'update-ready');await h.submit();assert.equal(h.writes.length,1);assert.equal(h.writes[0].endTime,'21:00');h.close();
 });
 test('Fresh month check is read-only and exposes original target choices',async()=>{
- const h=setup();h.seed([h.row('品酒體驗')]);h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v1',type:'Event',venues:['2F']}];await h.run('refreshAiCalendarMonthSnapshot()');assert.equal(h.writes.length,0);assert.equal(h.result()[0]._duplicateKind,'possible-month');assert.match(h.get('ai-calendar-result-list').textContent,/2026-12-02/);h.close();
+ const h=setup();h.seed([h.row('品酒體驗')]);h.state.feed=[{id:'old',title:'品酒體驗',date:'2026-12-02',startTime:'18:00',endTime:'19:00',updated:'v1',type:'Event',venues:['2F']}];await h.run('refreshAiCalendarMonthSnapshot()');assert.equal(h.writes.length,0);assert.equal(h.result()[0]._duplicateKind,'possible-month');assert.match(h.get('ai-calendar-result-list').textContent,/02\/12\/2026/);h.close();
 });
 test('Same target cannot be updated twice, all-day and multi-day targets are rejected',async()=>{
  for(const extra of [{allDay:true},{endDate:'2026-12-03'}]) {

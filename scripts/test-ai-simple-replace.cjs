@@ -83,7 +83,7 @@ const cardAt = (h, index=0) => h.get('ai-calendar-result-list').querySelector(`[
 const replaceAt = (h, index=0) => {
   const button=cardAt(h,index)?.querySelector('.ai-calendar-replace');
   assert.ok(button, `Row ${index + 1} must have .ai-calendar-replace`);
-  assert.match(button.textContent, /取代|修改原活動/, 'Replacement button must name its action');
+  assert.equal(button.textContent.trim(), h.result()[index]._importSaved ? '已修改原活動' : '修改原活動', 'Replacement button must use the approved concise label');
   return button;
 };
 const targetAt = (h, index=0) => cardAt(h,index)?.querySelector('.ai-calendar-target');
@@ -118,6 +118,27 @@ const keepDraft = (h,before,index=1) => {
   assert.equal(h.result().length,before.length,'Single-row replacement must not clear other drafts');
   assert.deepEqual(h.result()[index],before[index],'Other draft row, including include/edits, must stay intact');
   assert.equal(h.run('aiCalendarImageDataUrl'),'data:image/png;base64,OFFLINE','Screenshot must remain with pending drafts');
+};
+const assertUnifiedRows = (h, count) => {
+  const list=h.get('ai-calendar-result-list');
+  assert.equal(list.children.length,count,'The result list must contain only direct event rows');
+  assert.deepEqual([...list.children].map(row=>row.dataset.aiCalendarRow),Array.from({length:count},(_,index)=>String(index)),'Draft order must remain stable');
+  for(const row of list.children) assert.ok(row.classList.contains('ai-calendar-review-row'),'Every direct event row must have the compact review class');
+  assert.equal(list.querySelector('section'),null,'No separate new/similar sections');
+};
+const assertHighlight = (h, index, expected) => {
+  const row=cardAt(h,index);
+  assert.equal(row.classList.contains('ai-calendar-highlight'),expected,`Row ${index + 1} highlights only an original schedule conflict`);
+  if(!expected) assert.ok(!row.querySelector('.ai-calendar-status').classList.contains('text-red-700'),'Neutral rows must not have a red duplicate status');
+};
+const comparisonAt = (h, index=0) => {
+  const comparison=cardAt(h,index).querySelector('.ai-calendar-comparison');
+  assert.ok(comparison,'Compact row must contain its original → new timing comparison');
+  return comparison.textContent.replace(/\s+/g,' ').trim();
+};
+const editAt = (h, selector, value, index=0) => {
+  const input=cardAt(h,index).querySelector(selector);assert.ok(input,`${selector} must remain editable`);
+  input.value=value;input.dispatchEvent(new h.w.Event(input.type==='text'?'input':'change',{bubbles:true}));
 };
 
 test('Recognition automatically awaits a no-store fresh Feed GET and performs zero Calendar writes',()=>withHarness(async h=>{
@@ -212,6 +233,7 @@ test('Long name with one OCR typo matches its original, but unrelated courses in
   h.w.__fuzzyRow=h.result()[0];h.w.__fuzzyEvents=fresh;
   const matches=clone(h.run('getAiCalendarMonthMatches(__fuzzyRow,__fuzzyEvents)'));
   assert.deepEqual(matches.map(event=>event.id),['ocr-original'],'Similarity must accept one OCR typo without matching every course');
+  assertHighlight(h,0,false,'Fuzzy-only title candidates must not be highlighted as exact same-name conflicts');
   const before=h.result();await clickReplace(h);
   const payload=assertUpdate(h,'ocr-original');assert.equal(payload.title,typo);keepDraft(h,before);
 }));
@@ -328,17 +350,102 @@ test('Changed or removed target at the button preflight stops all writes and pre
 }));
 
 
-test('Review board clearly separates new drafts and automatic same-month similar events with original details',()=>withHarness(async h=>{
+test('Review board is a unified compact list with a concise original → new comparison and neutral new rows',()=>withHarness(async h=>{
   await recognize(h,[h.row('品酒體驗'),h.row('全新日本文化活動')],[originalEvent()]);
-  assert.equal(h.get('ai-calendar-new-count').textContent,'1');assert.equal(h.get('ai-calendar-similar-count').textContent,'1');
-  assert.equal(cardAt(h,0).parentElement.id,'ai-calendar-similar-list');assert.equal(cardAt(h,1).parentElement.id,'ai-calendar-new-list');
-  assert.match(cardAt(h).querySelector('.ai-calendar-originals').textContent,/2026-12-02 18:00–19:00/);
-  assert.match(cardAt(h).querySelector('.ai-calendar-originals').textContent,/1\/F 大房/);assert.equal(h.writes.length,0);
-  assert.ok(h.get('ai-calendar-similar-section').classList.contains('has-similar-events'));
-  assert.match(cardAt(h).querySelector('.ai-calendar-original-heading').textContent,/同月已有相似活動（1 項）/);
-  assert.ok(cardAt(h).querySelector('.ai-calendar-status').classList.contains('text-red-700'));
-  assert.ok(!cardAt(h,1).querySelector('.ai-calendar-status').classList.contains('text-red-700'));
-  assert.ok(!isVisible(h.get('ai-calendar-similar-empty')));
+  assertUnifiedRows(h,2);assert.equal(h.get('ai-calendar-result-count').textContent,'2');
+  assert.equal(cardAt(h).querySelector('.ai-calendar-name').textContent,'品酒體驗');
+  assert.match(cardAt(h).querySelector('.ai-calendar-schedule').textContent,/19:00\s*[–—-]\s*20:30/);
+  assert.match(comparisonAt(h),/18:00\s*[–—-]\s*19:00.*→.*19:00\s*[–—-]\s*20:30/);
+  assertHighlight(h,0,true);assertHighlight(h,1,false);
+  assert.match(cardAt(h,1).querySelector('.ai-calendar-status').textContent,/新增|新活動/);
+  assert.equal(h.writes.length,0);
+}));
+test('Compact review rows retain all original editable fields inside collapsed details',()=>withHarness(async h=>{
+  await recognize(h,[h.row('品酒體驗',{notes:'名稱請核對'})],[originalEvent()]);
+  const row=cardAt(h),editor=row.querySelector('.ai-calendar-editor');
+  assert.ok(editor,'Row must retain a details editor');assert.equal(editor.tagName,'DETAILS');assert.equal(editor.open,false,'Editor must initially be collapsed');
+  assert.equal(editor.querySelector('summary').textContent.trim(),'編輯資料');
+  for(const selector of ['.ai-calendar-title','.ai-calendar-date','.ai-calendar-start','.ai-calendar-end','.ai-calendar-type','.ai-calendar-venue']) assert.ok(editor.querySelector(selector),`${selector} must be preserved inside the editor`);
+  for(const selector of ['.ai-calendar-name','.ai-calendar-schedule','.ai-calendar-status','.ai-calendar-add','.ai-calendar-replace']) {
+    assert.ok(row.querySelector(selector),`${selector} must remain in the compact main row`);
+    assert.ok(!editor.contains(row.querySelector(selector)),`${selector} must not be hidden inside the collapsed editor`);
+  }
+  assert.match(row.textContent,/名稱請核對/);editor.open=true;
+  editAt(h,'.ai-calendar-end','21:00');assert.equal(h.result()[0].endTime,'21:00');assert.match(row.querySelector('.ai-calendar-schedule').textContent,/21:00/);
+  assert.equal(editor.open,true,'Editing must not reset or replace the open details element');assert.equal(h.writes.length,0);
+}));
+test('Same normalized name with changed time is highlighted and displays concise original → new timing',()=>withHarness(async h=>{
+  await recognize(h,[h.row('品酒 體驗！')],[originalEvent('original',{date:'2026-12-15'})]);
+  assertUnifiedRows(h,1);assertHighlight(h,0,true);assert.match(h.result()[0]._duplicateKind,/^possible/);
+  assert.match(cardAt(h).querySelector('.ai-calendar-status').textContent,/時間不同/);
+  assert.match(comparisonAt(h),/18:00\s*[–—-]\s*19:00.*→.*19:00\s*[–—-]\s*20:30/);
+  assert.equal(replaceAt(h).disabled,false);assert.equal(h.writes.length,0);
+}));
+test('Same name with changed date within the original month highlights with DD/MM/YYYY old → new dates',()=>withHarness(async h=>{
+  await recognize(h,[h.row('品酒體驗')],[originalEvent('original',{date:'2026-12-14',startTime:'19:00',endTime:'20:30'})]);
+  assertHighlight(h,0,true);assert.equal(h.result()[0]._duplicateKind,'possible-month');
+  assert.match(cardAt(h).querySelector('.ai-calendar-status').textContent,/日期不同/);
+  assert.match(comparisonAt(h),/14\/12\/2026.*→.*15\/12\/2026/);
+  assert.match(cardAt(h).querySelector('.ai-calendar-schedule').textContent,/15\/12\/2026/);
+  assert.equal(replaceAt(h).disabled,false);assert.equal(h.writes.length,0);
+}));
+test('Same date/start but differing END is a highlighted, updateable conflict rather than exact-existing',()=>withHarness(async h=>{
+  await recognize(h,[h.row('品酒體驗'),h.row('保留草稿')],[originalEvent('original',{date:'2026-12-15',startTime:'19:00',endTime:'20:00'})]);
+  const before=h.result();assertHighlight(h,0,true);assert.match(before[0]._duplicateKind,/^possible/);
+  assert.match(cardAt(h).querySelector('.ai-calendar-status').textContent,/時間不同/);
+  assert.match(comparisonAt(h),/19:00\s*[–—-]\s*20:00.*→.*19:00\s*[–—-]\s*20:30/);
+  assert.equal(replaceAt(h).disabled,false);await clickReplace(h);
+  const payload=assertUpdate(h,'original');assert.equal(payload.date,'2026-12-15');assert.equal(payload.startTime,'19:00');assert.equal(payload.endTime,'20:30');keepDraft(h,before);
+  assert.equal(replaceAt(h).textContent.trim(),'已修改原活動');
+}));
+test('Exact date/start/END remains neutral 已存在 with skip action and no visible create or replacement',()=>withHarness(async h=>{
+  await recognize(h,[h.row('品酒體驗')],[originalEvent('original',{date:'2026-12-15',startTime:'19:00',endTime:'20:30'})]);
+  assertUnifiedRows(h,1);assertHighlight(h,0,false);assert.equal(h.result()[0]._duplicateKind,'exact-existing');assert.equal(h.result()[0].include,false);
+  assert.equal(cardAt(h).querySelector('.ai-calendar-status').textContent.trim(),'日期時間相同 · 已存在');
+  const skip=cardAt(h).querySelector('.ai-calendar-skip');assert.ok(isVisible(skip));assert.equal(skip.textContent.trim(),'略過');
+  assert.equal(isVisible(cardAt(h).querySelector('.ai-calendar-add')),false);assert.equal(isVisible(cardAt(h).querySelector('.ai-calendar-replace')),false);
+  await h.submit();assert.equal(h.writes.length,0,'An exact original must never be recreated');
+}));
+test('An exact schedule among multiple same-name candidates overrides other date/time differences and stays neutral',()=>withHarness(async h=>{
+  const exact=originalEvent('exact',{date:'2026-12-15',startTime:'19:00',endTime:'20:30'});
+  const differentDate=originalEvent('different-date',{date:'2026-12-02'}),differentEnd=originalEvent('different-end',{date:'2026-12-15',startTime:'19:00',endTime:'21:00'});
+  for(const fresh of [[differentDate,differentEnd,exact],[exact,differentEnd,differentDate]]) {
+    await recognize(h,[h.row('品酒體驗')],fresh);assertUnifiedRows(h,1);assertHighlight(h,0,false);
+    assert.equal(h.result()[0]._duplicateKind,'exact-existing');assert.equal(h.result()[0].include,false);assert.ok(!h.result()[0].targetId,'No non-exact candidate may be selected silently');
+    assert.equal(cardAt(h).querySelector('.ai-calendar-status').textContent.trim(),'日期時間相同 · 已存在');
+    assert.equal(isVisible(cardAt(h).querySelector('.ai-calendar-replace')),false);assert.equal(isVisible(targetAt(h)),false);
+    assert.equal(h.writes.length,0);
+  }
+}));
+test('A truly new event is neutral with visible add action and no misleading timing-change comparison',()=>withHarness(async h=>{
+  await recognize(h,[h.row('全新香水工作坊')],[originalEvent()]);assertUnifiedRows(h,1);assertHighlight(h,0,false);
+  assert.equal(h.result()[0]._duplicateKind,'none');assert.equal(cardAt(h).querySelector('.ai-calendar-name').textContent,'全新香水工作坊');
+  assert.match(cardAt(h).querySelector('.ai-calendar-status').textContent,/新活動|新增/);assert.ok(isVisible(cardAt(h).querySelector('.ai-calendar-add')));
+  assert.equal(cardAt(h).querySelector('.ai-calendar-add').disabled,false);assert.equal(isVisible(cardAt(h).querySelector('.ai-calendar-replace')),false);
+  assert.doesNotMatch(comparisonAt(h),/→/);assert.equal(h.writes.length,0);
+}));
+test('Compact summary counts schedule conflicts, exact originals and new events without grouped counters',()=>withHarness(async h=>{
+  const fresh=[originalEvent('time',{title:'時間改動',date:'2026-12-15'}),originalEvent('date',{title:'日期改動',date:'2026-12-14',startTime:'19:00',endTime:'20:30'}),originalEvent('exact',{title:'完全相同',date:'2026-12-15',startTime:'19:00',endTime:'20:30'})];
+  await recognize(h,[h.row('時間改動'),h.row('日期改動'),h.row('完全相同'),h.row('全新活動')],fresh);
+  assertUnifiedRows(h,4);assert.equal(h.get('ai-calendar-result-count').textContent,'4');
+  [true,true,false,false].forEach((expected,index)=>assertHighlight(h,index,expected));
+  const summary=h.get('ai-calendar-dedupe-summary').textContent;
+  assert.match(summary,/2\s*項需核對/);assert.match(summary,/1\s*項已存在/);assert.match(summary,/1\s*項新增/);assert.equal(h.writes.length,0);
+}));
+test('Inferred 90-minute END participates in exact matching and live start edits update duration and highlight',()=>withHarness(async h=>{
+  const fresh=originalEvent('original',{date:'2026-12-15',startTime:'19:00',endTime:'20:30'});
+  await recognize(h,[h.row('品酒體驗',{endTime:''})],[fresh]);assert.equal(h.result()[0].inferredEndTime,true);assert.equal(h.result()[0].endTime,'20:30');
+  assert.equal(h.result()[0]._duplicateKind,'exact-existing');assertHighlight(h,0,false);assert.match(cardAt(h).querySelector('.ai-calendar-schedule').textContent,/19:00\s*[–—-]\s*20:30/);
+  editAt(h,'.ai-calendar-start','19:15');assert.equal(h.result()[0].endTime,'20:45');assert.equal(cardAt(h).querySelector('.ai-calendar-end').value,'20:45');assertHighlight(h,0,true);
+  assert.match(comparisonAt(h),/19:00\s*[–—-]\s*20:30.*→.*19:15\s*[–—-]\s*20:45/);
+  editAt(h,'.ai-calendar-start','19:00');assertHighlight(h,0,false);assert.equal(h.result()[0]._duplicateKind,'exact-existing');assert.equal(h.result()[0].endTime,'20:30');
+  editAt(h,'.ai-calendar-end','21:00');assert.equal(h.result()[0].inferredEndTime,false);assertHighlight(h,0,true);
+  assert.equal(replaceAt(h).disabled,false);assert.equal(h.writes.length,0);
+}));
+test('Missing END inferred to a different original duration is highlighted, not skipped as an exact start match',()=>withHarness(async h=>{
+  await recognize(h,[h.row('品酒體驗',{endTime:''})],[originalEvent('original',{date:'2026-12-15',startTime:'19:00',endTime:'20:00'})]);
+  assert.equal(h.result()[0].inferredEndTime,true);assert.equal(h.result()[0].endTime,'20:30');assert.match(h.result()[0]._duplicateKind,/^possible/);assertHighlight(h,0,true);
+  assert.equal(replaceAt(h).disabled,false);assert.equal(h.writes.length,0);
 }));
 test('Replacement preview shows old vs new information; return-to-edit and Escape make zero writes',()=>withHarness(async h=>{
   await recognize(h,[h.row('品酒體驗'),h.row('仍待新增')],[originalEvent()]);const before=h.result();
@@ -363,28 +470,27 @@ test('Review snapshots cannot silently write changed draft fields or changed log
     h.get('btn-confirm-ai-calendar-review').click();await settle();assert.equal(h.writes.length,0);assert.match(h.get('ai-calendar-error').textContent,/重新核對確認/);
   }
 }));
-test('Editing new title/date automatically moves row into or out of the similar review group without writing',()=>withHarness(async h=>{
-  await recognize(h,[h.row('全新活動')],[originalEvent()]);assert.equal(cardAt(h).parentElement.id,'ai-calendar-new-list');
-  assert.ok(!h.get('ai-calendar-similar-section').classList.contains('has-similar-events'));
-  assert.ok(isVisible(h.get('ai-calendar-similar-empty')));
-  let title=cardAt(h).querySelector('.ai-calendar-title');title.value='品酒體驗';title.dispatchEvent(new h.w.Event('input'));
-  assert.equal(cardAt(h).parentElement.id,'ai-calendar-similar-list');assert.equal(h.get('ai-calendar-similar-count').textContent,'1');
-  assert.ok(h.get('ai-calendar-similar-section').classList.contains('has-similar-events'));
-  assert.ok(cardAt(h).querySelector('.ai-calendar-status').classList.contains('text-red-700'));
-  assert.ok(isVisible(cardAt(h).querySelector('.ai-calendar-originals')));
-  const date=cardAt(h).querySelector('.ai-calendar-date');date.value='2027-01-15';date.dispatchEvent(new h.w.Event('change'));
-  assert.equal(cardAt(h).parentElement.id,'ai-calendar-new-list');assert.equal(h.writes.length,0);
-  assert.equal(h.get('ai-calendar-similar-count').textContent,'0');
-  assert.ok(!h.get('ai-calendar-similar-section').classList.contains('has-similar-events'));
-  assert.ok(!cardAt(h).querySelector('.ai-calendar-status').classList.contains('text-red-700'));
-  assert.ok(!isVisible(cardAt(h).querySelector('.ai-calendar-originals')));
-  assert.ok(isVisible(h.get('ai-calendar-similar-empty')));
+test('Editing title/date dynamically refreshes compact name, schedule and highlight without moving rows or writing',()=>withHarness(async h=>{
+  const fresh=originalEvent('original',{date:'2026-12-15',startTime:'19:00',endTime:'20:30'});
+  await recognize(h,[h.row('全新活動'),h.row('保留第二項')],[fresh]);const first=cardAt(h);
+  assertUnifiedRows(h,2);assertHighlight(h,0,false);
+  editAt(h,'.ai-calendar-title','品酒體驗');assert.equal(cardAt(h),first);
+  assert.equal(first.querySelector('.ai-calendar-name').textContent,'品酒體驗');assert.equal(h.result()[0]._duplicateKind,'exact-existing');assertHighlight(h,0,false);
+  assert.match(first.querySelector('.ai-calendar-status').textContent,/已存在/);
+  editAt(h,'.ai-calendar-date','2026-12-16');assertHighlight(h,0,true);assert.equal(h.result()[0]._duplicateKind,'possible-month');
+  assert.match(first.querySelector('.ai-calendar-schedule').textContent,/2026-12-16|16\/12\/2026|12[\/月-]16/);assert.match(comparisonAt(h),/→/);
+  editAt(h,'.ai-calendar-date','2026-12-15');assertHighlight(h,0,false);assert.equal(h.result()[0]._duplicateKind,'exact-existing');
+  editAt(h,'.ai-calendar-date','2027-01-15');assertHighlight(h,0,false);assert.equal(h.result()[0]._duplicateKind,'none');
+  assert.match(first.querySelector('.ai-calendar-schedule').textContent,/2027-01-15|15\/01\/2027|0?1[\/月-]15/);
+  editAt(h,'.ai-calendar-date','2026-12-16');assertHighlight(h,0,true);
+  editAt(h,'.ai-calendar-title','另一個全新名稱');assertHighlight(h,0,false);assert.equal(first.querySelector('.ai-calendar-name').textContent,'另一個全新名稱');
+  assertUnifiedRows(h,2);assert.equal(cardAt(h),first,'Editing must retain the original direct row and list order');assert.equal(h.writes.length,0);
 }));
 
 test('Long bracketed subjects with small hook differences are review candidates, never silently merged',()=>withHarness(async h=>{
   const title='【探索海洋】海洋生物與環境的秘密';
   await recognize(h,[h.row(title)],[originalEvent('subject',{title:'Host-【深度文化】探索海洋生物與環境的秘密'})]);
-  assert.equal(cardAt(h).parentElement.id,'ai-calendar-similar-list');assert.match(cardAt(h).querySelector('.ai-calendar-originals').textContent,/Host-/);assert.equal(h.writes.length,0);
+  assertUnifiedRows(h,1);assertHighlight(h,0,false);assert.equal(replaceAt(h).disabled,false);assert.equal(h.writes.length,0,'Fuzzy candidates stay neutral but retain safe manual replacement');
   h.w.__a='【課堂1】海洋生物與環境的秘密';h.w.__b='【課堂2】海洋生物與環境的秘密';assert.equal(h.run('titlesAreSimilarForDuplicate(__a,__b)'),false);
   h.w.__a='【咖啡工作坊】生活體驗';h.w.__b='【閱讀沙龍】生活體驗';assert.equal(h.run('titlesAreSimilarForDuplicate(__a,__b)'),false);
 }));

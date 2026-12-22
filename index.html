@@ -120,20 +120,41 @@
     }
     .booking-mode-tab[aria-selected="false"] { color: #475569; }
 
-    /* AI 截圖核對：相似活動使用紅色警示，放大文字但不改寫入流程。 */
-    #ai-calendar-result-list .ai-calendar-section-heading { font-size: 18px; line-height: 26px; overflow-wrap: anywhere; }
-    #ai-calendar-similar-section.has-similar-events .ai-calendar-section-heading { color: #b91c1c; }
-    #ai-calendar-result-list .ai-calendar-status { font-size: 14px; line-height: 21px; overflow-wrap: anywhere; }
-    #ai-calendar-result-list .ai-calendar-originals {
-      background: #fef2f2; border: 2px solid #fca5a5; border-left: 5px solid #dc2626;
-      padding: 14px 16px; font-size: 16px; line-height: 24px; overflow-wrap: anywhere;
-    }
-    #ai-calendar-result-list .ai-calendar-original-heading { color: #b91c1c; font-size: 17px; font-weight: 800; line-height: 26px; }
+    /* AI 截圖核對：只有同名活動的日期／時間不同才 Highlight 該行。 */
+    #ai-calendar-result-list { border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }
+    .ai-calendar-review-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr) 200px; align-items: center; gap: 12px; padding: 18px 16px; border-bottom: 1px solid #e2e8f0; border-left: 5px solid transparent; background: white; min-width: 0; }
+    .ai-calendar-review-row:last-child { border-bottom: 0; }
+    .ai-calendar-review-row.ai-calendar-highlight { background: #fff1f2; border-left-color: #e11d48; }
+    .ai-calendar-identity, .ai-calendar-timing, .ai-calendar-actions { min-width: 0; }
+    .ai-calendar-name { font-size: 18px; font-weight: 800; line-height: 26px; overflow-wrap: anywhere; }
+    .ai-calendar-status { display: inline-block; margin-top: 6px; font-size: 13px; line-height: 20px; color: #64748b; overflow-wrap: anywhere; }
+    .ai-calendar-highlight .ai-calendar-status { color: #b91c1c; font-weight: 800; }
+    .ai-calendar-schedule, .ai-calendar-comparison { font-size: 16px; line-height: 25px; overflow-wrap: anywhere; }
+    .ai-calendar-comparison p + p { margin-top: 4px; }
+    .ai-calendar-highlight .ai-calendar-new-value { color: #b91c1c; font-weight: 800; }
+    .ai-calendar-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+    #ai-calendar-result-list .ai-calendar-actions button { padding: 9px 10px; border-radius: 8px; border: 1px solid #059669; background: #059669; color: white; font-size: 14px; font-weight: 700; line-height: 20px; overflow-wrap: anywhere; }
+    #ai-calendar-result-list .ai-calendar-actions .ai-calendar-secondary { background: white; border-color: #cbd5e1; color: #475569; }
+    #ai-calendar-result-list .ai-calendar-actions .ai-calendar-retry { width: 100%; background: transparent; border: 0; color: #92400e; text-decoration: underline; }
+    #ai-calendar-result-list button:disabled { opacity: .5; cursor: not-allowed; }
+    .ai-calendar-target { width: 100%; min-width: 0; padding: 7px; font-size: 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; }
+    .ai-calendar-skip { color: #64748b; font-size: 14px; }
+    .ai-calendar-note { display: block; margin-top: 4px; font-size: 12px; line-height: 18px; color: #64748b; overflow-wrap: anywhere; }
+    .ai-calendar-editor { grid-column: 1 / -1; min-width: 0; }
+    .ai-calendar-editor > summary { width: fit-content; margin-left: auto; font-size: 12px; line-height: 18px; color: #64748b; cursor: pointer; }
+    .ai-calendar-edit-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #e2e8f0; }
     #ai-calendar-result-list .ai-calendar-field-label { font-size: 12px; line-height: 18px; }
-    #ai-calendar-result-list input:not([type="checkbox"]),
-    #ai-calendar-result-list select,
-    #ai-calendar-result-list button { font-size: 14px; line-height: 20px; }
+    #ai-calendar-result-list input:not([type="checkbox"]), #ai-calendar-result-list select { font-size: 14px; line-height: 20px; }
     #ai-calendar-result-list fieldset { font-size: 13px; line-height: 20px; }
+    @media (max-width: 1023px) {
+      .ai-calendar-review-row { grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 16px 12px; }
+      .ai-calendar-timing, .ai-calendar-actions { grid-column: 2; }
+      .ai-calendar-actions { justify-content: flex-start; }
+      .ai-calendar-editor { grid-column: 2; }
+      .ai-calendar-edit-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ai-calendar-edit-title { grid-column: 1 / -1; }
+    }
+    @media (max-width: 479px) { .ai-calendar-edit-fields { grid-template-columns: minmax(0, 1fr); } }
 
     .event-card:focus-visible {
       outline: 2px solid #2563eb;
@@ -879,7 +900,7 @@
 
   <!-- MODAL: AI 月度時間表匯入日曆（與 辨識分開，避免混寫資料） -->
   <div id="modal-ai-calendar-import" role="dialog" aria-modal="true" aria-label="AI 截圖加行程" class="modal-backdrop fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[145] hidden flex items-center justify-center p-3 sm:p-4">
-    <div class="modal-dialog bg-white rounded-3xl shadow-2xl max-w-4xl w-full max-h-[94vh] flex flex-col overflow-hidden border border-slate-200">
+    <div class="modal-dialog bg-white rounded-3xl shadow-2xl max-w-6xl w-full max-h-[94vh] flex flex-col overflow-hidden border border-slate-200">
       <div class="px-5 py-4 border-b border-slate-200 flex items-start sm:items-center justify-between gap-3 bg-emerald-50/70 shrink-0">
         <div class="flex items-center gap-2.5 min-w-0"><div class="p-2 bg-emerald-100 text-emerald-700 rounded-xl shrink-0"><i data-lucide="calendar-plus" class="w-5 h-5"></i></div><div class="min-w-0"><h3 class="text-sm sm:text-base font-black text-slate-900">AI 截圖加行程</h3><p class="text-xs text-slate-500">貼上活動海報或時間表 → AI 辨識 → 核對資料 → 確認加入日程</p></div></div>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -888,6 +909,9 @@
         </div>
       </div>
       <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+        <details id="ai-calendar-source" open>
+          <summary class="text-sm font-bold text-slate-600 cursor-pointer">圖片／辨識設定</summary>
+          <div class="space-y-4 pt-3">
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 border border-slate-200 rounded-2xl p-3">
           <div><label for="ai-calendar-target-month" class="block font-extrabold text-slate-700 mb-1">圖片未寫完整日期時使用此月份</label><input id="ai-calendar-target-month" type="month" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold text-slate-800"><p class="mt-1 text-[10px] text-slate-500">圖片只寫日期數字時，會按此月份及年份處理。</p></div>
           <div><label for="ai-calendar-target-floor" class="block font-extrabold text-slate-700 mb-1">預設場地</label><select id="ai-calendar-target-floor" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold text-slate-800"><option value="2F">2/F</option><option value="1S">1/F 細房</option><option value="1B">1/F 大房</option></select></div>
@@ -902,13 +926,15 @@
         <button id="btn-ai-calendar-settings" type="button" class="text-emerald-700 font-bold underline underline-offset-2">設定 AI API／模型</button>
         <div id="ai-calendar-image-preview" class="hidden bg-white rounded-2xl p-3 border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3"><div class="flex flex-col items-start gap-3 min-w-0 w-full sm:flex-1"><img id="ai-calendar-thumbnail" class="max-w-full max-h-56 object-contain rounded-xl border border-slate-200" alt="時間表預覽"><div class="min-w-0"><p id="ai-calendar-file-name" class="font-black text-slate-800 truncate"></p><p class="text-[11px] text-emerald-700 mt-0.5">圖片已就緒</p></div></div><button id="btn-ai-calendar-reupload" type="button" class="px-3 py-1.5 text-xs font-bold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-100 shrink-0">更換圖片</button></div>
         <button id="btn-ai-calendar-analyze" type="button" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"><i data-lucide="scan-text" class="w-4 h-4"></i><span id="ai-calendar-analyze-text">AI 辨識圖片</span></button>
+          </div>
+        </details>
         <div id="ai-calendar-error" role="alert" class="hidden p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs"></div>
-        <div id="ai-calendar-results" class="hidden space-y-2 pt-3 border-t border-slate-200">
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1"><div class="font-black text-slate-800">辨識結果及重複檢查（<span id="ai-calendar-result-count">0</span> 項）</div><div id="ai-calendar-dedupe-summary" class="text-[11px] text-slate-500">重複項目會標示並預設略過</div></div>
-          <p class="text-[11px] text-slate-500">請先核對名稱、日期、時間、類型及場地。下方分開「新增」及「自動檢查同月重複／相似 EVENT」，列出原活動資料供你比較；按「新增」或「取代／修改原活動」會先顯示確認版面，不會即時寫入。確認取代後舊日期／時間會移走，保留原 ID 及備註，不新增副本。圖片沒有結束時間時預填 90 分鐘並標示；跨午夜／全日活动請使用原「新增活動」。</p>
-          <div class="hidden lg:grid grid-cols-[28px_136px_minmax(0,1fr)_112px_112px_120px] gap-2 px-2 text-[10px] font-bold text-slate-500"><span>新增</span><span>日期</span><span>辨識／修改後活動名稱</span><span>開始</span><span>結束</span><span>核對及操作</span></div>
-          <p id="ai-calendar-auto-check" role="status" class="text-[11px] text-emerald-700">辨識後自動檢查最新日曆，毋須另按檢查。</p>
-          <div id="ai-calendar-result-list" class="space-y-2 max-h-[42vh] overflow-y-auto pr-1"></div>
+        <div id="ai-calendar-results" class="hidden space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"><h4 class="text-xl font-black text-slate-900">核對活動（<span id="ai-calendar-result-count">0</span> 項）</h4><div id="ai-calendar-dedupe-summary" class="text-sm text-slate-600"></div></div>
+          <p class="text-sm text-slate-600">只突出同名活動日期或時間有變動嗰行；按「修改原活動」或「新增」後，核對確認先會寫入</p>
+          <p id="ai-calendar-auto-check" role="status" class="text-xs text-slate-500">辨識後自動檢查同月活動</p>
+          <div id="ai-calendar-result-list"></div>
+          <p class="text-xs text-slate-500">同月同名：日期或時間不同才 Highlight；完全相同略過。需要修改名稱、類型或場地，可打開「編輯資料」</p>
         </div>
       </div>
       <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shrink-0"><p class="text-[10px] text-slate-500">確認後才經現有登入權限寫入 Google Calendar，並更新各日程視圖。寫入前重讀 Feed 範圍內的活動；跨裝置同時新增仍可能重複。</p><div class="flex items-center justify-end gap-2"><button id="btn-cancel-ai-calendar-import" type="button" class="px-3.5 py-1.5 rounded-xl border border-slate-300 text-slate-600 font-bold text-xs hover:bg-slate-100">取消</button><button id="btn-confirm-ai-calendar-import" type="button" class="px-5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs disabled:opacity-50 disabled:cursor-not-allowed" disabled>確認新增所選活動</button></div></div>
@@ -5276,6 +5302,7 @@
       if (aiCalendarFileName) aiCalendarFileName.textContent = '';
       aiCalendarResults?.classList.add('hidden');
       aiCalendarResultList?.replaceChildren();
+      const source = document.getElementById('ai-calendar-source'); if (source) source.open = true;
       const count = document.getElementById('ai-calendar-result-count');
       if (count) count.textContent = '0';
       const summary = document.getElementById('ai-calendar-dedupe-summary');
@@ -5454,6 +5481,7 @@
       aiCalendarCheckFailed = false;
       aiCalendarResults?.classList.add('hidden');
       aiCalendarResultList?.replaceChildren();
+      const source = document.getElementById('ai-calendar-source'); if (source) source.open = true;
       if (aiCalendarConfirmBtn) aiCalendarConfirmBtn.disabled = true;
       let image;
       try {
@@ -5925,12 +5953,12 @@
       }
       const titleKey = normalizeCalendarEventTitle(row.title);
       const sameDateTitle = event => event.date === row.date && titlesAreSimilarForDuplicate(event.title, row.title);
-      const exact = event => event.date === row.date && normalizeCalendarEventTitle(event.title) === titleKey && event.startTime === row.startTime;
+      const exact = event => event.date === row.date && normalizeCalendarEventTitle(event.title) === titleKey && event.startTime === row.startTime && event.endTime === row.endTime && !event.allDay && (!event.endDate || event.endDate === event.date);
       if (existingEvents.find(exact)) return { kind: 'exact-existing', message: '已存在：略過；可選擇更新原活動' };
       if (priorRows.find(exact)) return { kind: 'exact-batch', message: '圖片內有相同項目：強制略過' };
-      const possibleExisting = existingEvents.find(event => sameDateTitle(event) && event.startTime !== row.startTime);
+      const possibleExisting = existingEvents.find(event => sameDateTitle(event) && (event.startTime !== row.startTime || event.endTime !== row.endTime));
       if (possibleExisting) return { kind: 'possible-existing', message: `同日同名（現有 ${possibleExisting.startTime || '時間未設定'}）；請選新增或更新` };
-      if (priorRows.find(event => sameDateTitle(event) && event.startTime !== row.startTime)) return { kind: 'possible-batch', message: '圖片內同日同名，請核對' };
+      if (priorRows.find(event => sameDateTitle(event) && (event.startTime !== row.startTime || event.endTime !== row.endTime))) return { kind: 'possible-batch', message: '圖片內同日同名，請核對' };
       const monthMatches = getAiCalendarMonthMatches(row, existingEvents);
       if (monthMatches.length) return { kind: 'possible-month', message: `同月同名 ${monthMatches.length} 項：${monthMatches.slice(0, 3).map(event => event.date + ' ' + (event.startTime || '')).join('、')}；請選新增或更新` };
       if (priorRows.some(event => event.date.slice(0, 7) === row.date.slice(0, 7) && titlesAreSimilarForDuplicate(event.title, row.title))) return { kind: 'possible-batch', message: '圖片內同月同名，請核對是否不同場次' };
@@ -6022,6 +6050,53 @@
       await importAiCalendarToFeed(row);
     });
 
+    function sameAiCalendarSchedule(a, b) {
+      return a.date === b.date && a.startTime === b.startTime && a.endTime === b.endTime && !a.allDay && (!a.endDate || a.endDate === a.date);
+    }
+
+    function formatAiCalendarReviewDate(date) {
+      return /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date.split('-').reverse().join('/') : date || '日期未設定';
+    }
+
+    function getAiCalendarVisualReview(row, events, priorRows, duplicate) {
+      const matches = getAiCalendarMonthMatches(row, events);
+      const exactNames = matches.filter(event => normalizeCalendarEventTitle(event.title) === normalizeCalendarEventTitle(row.title));
+      const batchNames = priorRows.filter(event => String(event.date || '').slice(0, 7) === String(row.date || '').slice(0, 7) && normalizeCalendarEventTitle(event.title) === normalizeCalendarEventTitle(row.title));
+      if (row._importSaved) return { matches, highlight: false, comparisons: [], label: row.operation === 'replace' ? '已修改原活動' : '已新增' };
+      if (row._importUncertain) return { matches, highlight: false, comparisons: [], label: '寫入結果未確認 · 請先核對日曆' };
+      if (duplicate.kind === 'incomplete') return { matches, highlight: false, comparisons: [], label: '需補資料', note: duplicate.message };
+      if (duplicate.kind === 'exact-existing' || exactNames.some(event => sameAiCalendarSchedule(event, row))) return { matches, highlight: false, comparisons: [], label: '日期時間相同 · 已存在', identical: true };
+      if (duplicate.kind === 'exact-batch' || batchNames.some(event => sameAiCalendarSchedule(event, row))) return { matches, highlight: false, comparisons: [], label: '日期時間相同 · 圖片內重複', identical: true };
+      const selected = matches.find(event => (event.sourceId || event.id) === row.targetId);
+      const comparisons = selected ? [selected] : exactNames.length ? exactNames : matches.length ? matches : batchNames;
+      const highlight = comparisons.some(event => normalizeCalendarEventTitle(event.title) === normalizeCalendarEventTitle(row.title) && !sameAiCalendarSchedule(event, row));
+      const dateChanged = comparisons.some(event => event.date !== row.date);
+      const timeChanged = comparisons.some(event => event.startTime !== row.startTime || event.endTime !== row.endTime);
+      return { matches, comparisons, highlight, label: highlight ? (dateChanged && timeChanged ? '日期及時間不同' : dateChanged ? '日期不同' : '時間不同') : matches.length ? '相似名稱 · 請核對' : '新活動' };
+    }
+
+    function renderAiCalendarComparison(container, row, review) {
+      if (!container) return;
+      container.replaceChildren();
+      container.classList.toggle('hidden', !review.comparisons.length);
+      if (!review.comparisons.length) return;
+      const clock = event => `${event.startTime || '未設定'}–${event.endTime || '未設定'}`;
+      const line = (...parts) => { const p = document.createElement('p'); p.append(...parts); container.appendChild(p); };
+      const value = (text, changed) => { const span = document.createElement('span'); span.textContent = text; if (review.highlight && changed) span.className = 'ai-calendar-new-value'; return span; };
+      if (review.comparisons.length === 1) {
+        const original = review.comparisons[0];
+        const dateChanged = original.date !== row.date, timeChanged = clock(original) !== clock(row);
+        if (dateChanged) line('原 ' + formatAiCalendarReviewDate(original.date) + ' → 新 ', value(formatAiCalendarReviewDate(row.date), true));
+        else line(formatAiCalendarReviewDate(row.date));
+        if (timeChanged) line('原 ' + clock(original) + ' → 新 ', value(clock(row), true));
+        else line(clock(row) + (dateChanged ? '（時間不變）' : ''));
+      } else {
+        review.comparisons.forEach(original => line('原 ' + formatAiCalendarReviewDate(original.date) + '  ' + clock(original)));
+        line('→ 新 ', value(formatAiCalendarReviewDate(row.date), review.comparisons.some(event => event.date !== row.date)), '  ', value(clock(row), review.comparisons.some(event => clock(event) !== clock(row))));
+        const note = document.createElement('p'); note.className = 'ai-calendar-note'; note.textContent = '多個原活動，修改前先揀要更新嗰項'; container.appendChild(note);
+      }
+    }
+
     function refreshAiCalendarDuplicateStatuses() {
       const existingEvents = aiCalendarFreshEvents === null ? getAllEvents() : aiCalendarFreshEvents;
       const priorRows = [];
@@ -6032,204 +6107,113 @@
         row._duplicateKind = duplicate.kind;
         row._duplicateMessage = duplicate.message;
         row._lastDuplicateKind = duplicate.kind;
+        const review = getAiCalendarVisualReview(row, existingEvents, aiCalendarRows.slice(0, idx), duplicate);
+        if (review.identical) row.include = false;
         if (row.include && duplicate.kind !== 'incomplete' && !row._importSaved && !row._importUncertain) priorRows.push(row);
-
         const line = aiCalendarResultList?.querySelector(`[data-ai-calendar-row="${idx}"]`);
         if (!line) return;
+        line.classList.toggle('ai-calendar-highlight', review.highlight);
+        line.dataset.aiCalendarState = review.identical ? 'identical' : review.highlight ? 'changed' : duplicate.kind;
+        const name = line.querySelector('.ai-calendar-name'); if (name) name.textContent = row.title || '請補活動名稱';
+        const schedule = line.querySelector('.ai-calendar-schedule');
+        if (schedule) { schedule.textContent = `${formatAiCalendarReviewDate(row.date)}  ${row.startTime || '未設定'}–${row.endTime || '未設定'}`; schedule.classList.toggle('hidden', Boolean(review.comparisons.length)); }
+        renderAiCalendarComparison(line.querySelector('.ai-calendar-comparison'), row, review);
+        const status = line.querySelector('.ai-calendar-status'); if (status) { status.textContent = review.label; status.className = 'ai-calendar-status'; }
+        const extra = line.querySelector('.ai-calendar-validation'); if (extra) { extra.textContent = review.note || ''; extra.classList.toggle('hidden', !review.note); }
         const checkbox = line.querySelector('.ai-calendar-include');
-        const status = line.querySelector('.ai-calendar-status');
-        if (checkbox) {
-          checkbox.checked = Boolean(row.include);
-          checkbox.disabled = aiCalendarImporting || aiCalendarRecognizing || aiCalendarCheckFailed || ['saved', 'uncertain', 'exact-existing', 'exact-batch'].includes(duplicate.kind);
-        }
+        if (checkbox) { checkbox.checked = Boolean(row.include); checkbox.disabled = aiCalendarImporting || aiCalendarRecognizing || aiCalendarCheckFailed || review.identical || ['saved', 'uncertain', 'exact-existing', 'exact-batch'].includes(duplicate.kind); }
         line.querySelectorAll('input:not(.ai-calendar-include), select').forEach(control => { control.disabled = aiCalendarImporting || aiCalendarRecognizing || row._importSaved || row._importUncertain; });
-        const replaceButton = line.querySelector('.ai-calendar-replace');
-        const matches = getAiCalendarMonthMatches(row, existingEvents);
+        const matches = review.matches;
         const targets = getAiCalendarReplaceTargets(row, existingEvents);
-        const similar = matches.length > 0 || ['exact-batch', 'possible-batch'].includes(duplicate.kind) || (row._importSaved && row.operation === 'replace');
-        const group = document.getElementById(similar ? 'ai-calendar-similar-list' : 'ai-calendar-new-list');
-        if (group && line.parentElement !== group) group.appendChild(line);
-        const originals = line.querySelector('.ai-calendar-originals');
-        if (originals) {
-          originals.replaceChildren(); originals.classList.toggle('hidden', !similar);
-          const heading = document.createElement('p'); heading.className = 'ai-calendar-original-heading'; heading.textContent = matches.length ? `同月已有相似活動（${matches.length} 項）— 請比較上方辨識／修改後資料` : '圖片內重複／相似項目 — 請核對是否不同場次'; originals.appendChild(heading);
-          matches.forEach(event => { const detail = document.createElement('p'); detail.className = 'whitespace-pre-line break-words mt-2 text-slate-700'; detail.textContent = describeAiCalendarEvent(event); originals.appendChild(detail); });
-        }
         const addButton = line.querySelector('.ai-calendar-add');
         if (addButton) {
           addButton.textContent = row._importSaved && row.operation !== 'replace' ? '已新增' : matches.length ? '另行新增' : '新增';
-          addButton.disabled = aiCalendarImporting || aiCalendarRecognizing || aiCalendarCheckFailed || row._importSaved || row._importUncertain || ['incomplete', 'exact-existing', 'exact-batch'].includes(duplicate.kind);
+          addButton.classList.toggle('hidden', Boolean(review.identical)); addButton.classList.toggle('ai-calendar-secondary', Boolean(matches.length));
+          addButton.disabled = aiCalendarImporting || aiCalendarRecognizing || aiCalendarCheckFailed || row._importSaved || row._importUncertain || review.identical || ['incomplete', 'exact-existing', 'exact-batch'].includes(duplicate.kind);
         }
+        const replaceButton = line.querySelector('.ai-calendar-replace');
         if (replaceButton) {
-          replaceButton.classList.toggle('hidden', !FEED_MODE || (!matches.length && !(row._importSaved && row.operation === 'replace') && !row._importUncertain));
+          replaceButton.classList.toggle('hidden', !FEED_MODE || review.identical || (!matches.length && !(row._importSaved && row.operation === 'replace') && !row._importUncertain));
           replaceButton.disabled = aiCalendarImporting || aiCalendarRecognizing || aiCalendarCheckFailed || row._importSaved || row._importUncertain || !targets.length || duplicate.kind === 'incomplete';
-          replaceButton.textContent = row._importSaved ? '已取代／修改原活動' : '取代／修改原活動';
+          replaceButton.textContent = row._importSaved ? '已修改原活動' : '修改原活動';
         }
+        const skip = line.querySelector('.ai-calendar-skip'); if (skip) skip.classList.toggle('hidden', !review.identical);
         const targetSelect = line.querySelector('.ai-calendar-target');
         if (targetSelect) {
-          const selectedId = row.targetId || '';
-          targetSelect.replaceChildren();
-          const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = '多個相似活動：請揀原活動'; targetSelect.appendChild(placeholder);
-          targets.forEach(event => { const option = document.createElement('option'); option.value = event.sourceId || event.id; option.textContent = `${event.date} ${event.startTime || ''}–${event.endTime || ''} ${event.title}`; targetSelect.appendChild(option); });
-          targetSelect.value = selectedId;
-          targetSelect.classList.toggle('hidden', !row._chooseTarget || targets.length < 2);
+          const selectedId = row.targetId || ''; targetSelect.replaceChildren();
+          const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = '請揀要修改嘅原活動'; targetSelect.appendChild(placeholder);
+          targets.forEach(event => { const option = document.createElement('option'); option.value = event.sourceId || event.id; option.textContent = `${formatAiCalendarReviewDate(event.date)} ${event.startTime || ''}–${event.endTime || ''}`; targetSelect.appendChild(option); });
+          targetSelect.value = selectedId; targetSelect.classList.toggle('hidden', review.identical || !row._chooseTarget || targets.length < 2);
         }
-        const retry = line.querySelector('.ai-calendar-retry');
-        if (retry) { retry.classList.toggle('hidden', !row._importUncertain); retry.disabled = aiCalendarImporting || aiCalendarRecognizing; }
-        if (status) {
-          status.textContent = duplicate.message;
-          status.className = 'ai-calendar-status font-bold ' + (duplicate.kind.startsWith('exact') || duplicate.kind.startsWith('possible') ? 'text-red-700' : duplicate.kind === 'incomplete' ? 'text-slate-500' : 'text-emerald-700');
-        }
+        const retry = line.querySelector('.ai-calendar-retry'); if (retry) { retry.classList.toggle('hidden', !row._importUncertain); retry.disabled = aiCalendarImporting || aiCalendarRecognizing; }
       });
-      const exactCount = aiCalendarRows.filter(row => row._duplicateKind?.startsWith('exact')).length;
-      const possibleCount = aiCalendarRows.filter(row => row._duplicateKind?.startsWith('possible')).length;
+      const exactCount = aiCalendarResultList?.querySelectorAll('[data-ai-calendar-state="identical"]').length || 0;
+      const changedCount = aiCalendarResultList?.querySelectorAll('.ai-calendar-highlight').length || 0;
+      const newCount = aiCalendarRows.filter((row, idx) => row._duplicateKind === 'none' && aiCalendarResultList?.querySelector(`[data-ai-calendar-row="${idx}"]`)?.dataset.aiCalendarState !== 'identical').length;
+      const similarCount = aiCalendarResultList?.querySelectorAll('.ai-calendar-review-row:not(.ai-calendar-highlight) .ai-calendar-comparison:not(.hidden)').length || 0;
       const eligibleCount = aiCalendarRows.filter(row => row.include && ['none', 'possible-existing', 'possible-batch', 'possible-month', 'update-ready'].includes(row._duplicateKind)).length;
       const savedCount = aiCalendarRows.filter(row => row._importSaved).length;
       const summary = document.getElementById('ai-calendar-dedupe-summary');
-      if (summary) summary.textContent = `已寫入 ${savedCount} 項・選取 ${eligibleCount} 項・完全重複 ${exactCount} 項略過・疑似重複 ${possibleCount} 項請留意`;
-      ['new', 'similar'].forEach(key => {
-        const group = document.getElementById(`ai-calendar-${key}-list`);
-        const count = document.getElementById(`ai-calendar-${key}-count`);
-        if (count) count.textContent = String(group?.children.length || 0);
-        document.getElementById(`ai-calendar-${key}-empty`)?.classList.toggle('hidden', Boolean(group?.children.length));
-        if (key === 'similar') document.getElementById('ai-calendar-similar-section')?.classList.toggle('has-similar-events', Boolean(group?.children.length));
-      });
+      if (summary) summary.textContent = `${changedCount} 項需核對 · ${exactCount} 項已存在 · ${newCount} 項新增` + (similarCount ? ` · ${similarCount} 項相似名稱待核對` : '') + (savedCount ? ` · 已寫入 ${savedCount} 項` : '') + (eligibleCount ? ` · 選取 ${eligibleCount} 項` : '');
       if (aiCalendarPendingReview) aiCalendarModal?.querySelectorAll('button, input, select').forEach(control => { control.disabled = true; });
       if (aiCalendarConfirmBtn) aiCalendarConfirmBtn.disabled = aiCalendarImporting || aiCalendarRecognizing || aiCalendarPendingReview || aiCalendarCheckFailed || !eligibleCount;
       const checkStatus = document.getElementById('ai-calendar-auto-check');
-      if (checkStatus) checkStatus.textContent = aiCalendarCheckFailed ? '最新日曆檢查未完成；請重試日曆檢查，暫不寫入。' : aiCalendarFreshEvents === null ? '辨識後會自動檢查最新日曆；取代前亦會再核對原活動版本。' : '已自動檢查最新日曆；請核對「新增」及「同月重複／相似 EVENT」，確認後才寫入。';
+      if (checkStatus) checkStatus.textContent = aiCalendarCheckFailed ? '日曆檢查未完成 · 請重試，暫不寫入' : aiCalendarFreshEvents === null ? '辨識後自動檢查同月活動' : '已檢查同月活動 · 確認後才寫入';
     }
 
     function renderAiCalendarResults() {
       if (!aiCalendarResultList) return;
       aiCalendarResultList.replaceChildren();
-      [['new', '新增', '尚未找到同月相似活動'], ['similar', '自動檢查同月重複／相似 EVENT', '未找到重複／相似項目']].forEach(([key, title, emptyText]) => {
-        const section = document.createElement('section'); section.className = 'space-y-2 min-w-0';
-        section.id = `ai-calendar-${key}-section`;
-        const heading = document.createElement('h4'); heading.className = 'ai-calendar-section-heading font-black text-slate-800';
-        heading.append(document.createTextNode(title + '（'));
-        const count = document.createElement('span'); count.id = `ai-calendar-${key}-count`; count.textContent = '0'; heading.append(count, document.createTextNode(' 項）'));
-        const list = document.createElement('div'); list.id = `ai-calendar-${key}-list`; list.className = 'space-y-2';
-        const empty = document.createElement('p'); empty.id = `ai-calendar-${key}-empty`; empty.className = 'text-slate-500 text-xs'; empty.textContent = emptyText;
-        section.append(heading, list, empty); aiCalendarResultList.appendChild(section);
-      });
-      const count = document.getElementById('ai-calendar-result-count');
-      if (count) count.textContent = String(aiCalendarRows.length);
+      const count = document.getElementById('ai-calendar-result-count'); if (count) count.textContent = String(aiCalendarRows.length);
       aiCalendarResults?.classList.remove('hidden');
-
+      const source = document.getElementById('ai-calendar-source'); if (source) source.open = aiCalendarCheckFailed || !aiCalendarRows.length;
       aiCalendarRows.forEach((row, idx) => {
-        const card = document.createElement('div');
-        card.dataset.aiCalendarRow = String(idx);
-        card.className = 'grid grid-cols-1 lg:grid-cols-[28px_136px_minmax(0,1fr)_112px_112px_120px] gap-2 lg:gap-2 p-2 rounded-xl border border-slate-200 bg-white items-center';
-
-        const includeWrap = document.createElement('label');
-        includeWrap.className = 'flex items-center gap-2 lg:justify-center font-bold text-slate-600';
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.className = 'ai-calendar-include accent-emerald-600 w-4 h-4';
-        checkbox.checked = Boolean(row.include);
+        const card = document.createElement('div'); card.dataset.aiCalendarRow = String(idx); card.className = 'ai-calendar-review-row';
+        const includeWrap = document.createElement('label'); includeWrap.className = 'flex items-center';
+        const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.className = 'ai-calendar-include accent-emerald-600 w-4 h-4'; checkbox.checked = Boolean(row.include);
         checkbox.setAttribute('aria-label', `匯入第 ${idx + 1} 項`);
-        checkbox.addEventListener('change', () => { row.include = checkbox.checked; refreshAiCalendarDuplicateStatuses(); });
-        const mobileIncludeText = document.createElement('span');
-        mobileIncludeText.className = 'lg:hidden text-[11px]';
-        mobileIncludeText.textContent = `選取新增第 ${idx + 1} 項`;
-        includeWrap.append(checkbox, mobileIncludeText);
-        card.appendChild(includeWrap);
-
+        checkbox.addEventListener('change', () => { row.include = checkbox.checked; refreshAiCalendarDuplicateStatuses(); }); includeWrap.appendChild(checkbox); card.appendChild(includeWrap);
+        const identity = document.createElement('div'); identity.className = 'ai-calendar-identity';
+        const name = document.createElement('p'); name.className = 'ai-calendar-name';
+        const status = document.createElement('span'); status.className = 'ai-calendar-status';
+        const validation = document.createElement('span'); validation.className = 'ai-calendar-validation ai-calendar-note hidden'; identity.append(name, status, validation);
+        if (row.notes || row.confidence === 'low' || row.inferredEndTime) {
+          const note = document.createElement('span'); note.className = 'ai-calendar-note';
+          note.textContent = [row.confidence === 'low' ? 'AI 信心較低，請核對' : '', row.notes, row.inferredEndTime ? '結束時間為預填' : ''].filter(Boolean).join('；'); identity.appendChild(note);
+        }
+        card.appendChild(identity);
+        const timing = document.createElement('div'); timing.className = 'ai-calendar-timing';
+        const schedule = document.createElement('p'); schedule.className = 'ai-calendar-schedule';
+        const comparison = document.createElement('div'); comparison.className = 'ai-calendar-comparison hidden'; timing.append(schedule, comparison); card.appendChild(timing);
+        const actions = document.createElement('div'); actions.className = 'ai-calendar-actions';
+        const replaceButton = document.createElement('button'); replaceButton.type = 'button'; replaceButton.className = 'ai-calendar-replace'; replaceButton.textContent = '修改原活動'; replaceButton.setAttribute('aria-label', `第 ${idx + 1} 項修改原活動`); replaceButton.addEventListener('click', () => replaceAiCalendarRow(row));
+        const addButton = document.createElement('button'); addButton.type = 'button'; addButton.className = 'ai-calendar-add'; addButton.textContent = '新增'; addButton.setAttribute('aria-label', `第 ${idx + 1} 項新增`); addButton.addEventListener('click', () => openAiCalendarReview(row));
+        const skip = document.createElement('span'); skip.className = 'ai-calendar-skip hidden'; skip.textContent = '略過';
+        const targetSelect = document.createElement('select'); targetSelect.className = 'ai-calendar-target hidden'; targetSelect.setAttribute('aria-label', `第 ${idx + 1} 項原活動`);
+        targetSelect.addEventListener('change', () => { row.targetId = targetSelect.value; row.include = false; refreshAiCalendarDuplicateStatuses(); });
+        const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'ai-calendar-retry hidden'; retry.textContent = '已核對日曆，重新允許匯入'; retry.addEventListener('click', () => { row._importUncertain = false; row.include = true; refreshAiCalendarDuplicateStatuses(); });
+        actions.append(replaceButton, addButton, skip, targetSelect, retry); card.appendChild(actions);
+        const editor = document.createElement('details'); editor.className = 'ai-calendar-editor';
+        const summary = document.createElement('summary'); summary.textContent = '編輯資料'; editor.appendChild(summary);
+        const fields = document.createElement('div'); fields.className = 'ai-calendar-edit-fields';
         const makeField = (labelText, className, type, value, onValue, placeholder = '') => {
-          const wrap = document.createElement('label');
-          wrap.className = 'flex lg:block flex-col gap-1 min-w-0';
-          const label = document.createElement('span');
-          label.className = 'ai-calendar-field-label font-bold text-slate-500';
-          label.textContent = labelText;
-          const input = document.createElement('input');
-          input.type = type;
-          input.value = value || '';
-          input.className = `${className} w-full min-w-0 px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:border-emerald-500 outline-none`;
-          input.setAttribute('aria-label', `第 ${idx + 1} 項${labelText}`);
+          const wrap = document.createElement('label'); wrap.className = 'flex flex-col gap-1 min-w-0';
+          const label = document.createElement('span'); label.className = 'ai-calendar-field-label font-bold text-slate-500'; label.textContent = labelText;
+          const input = document.createElement('input'); input.type = type; input.value = value || ''; input.className = `${className} w-full min-w-0 px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 outline-none`; input.setAttribute('aria-label', `第 ${idx + 1} 項${labelText}`);
           if (placeholder) input.placeholder = placeholder;
-          input.addEventListener(type === 'text' ? 'input' : 'change', () => {
-            onValue(input.value);
-            refreshAiCalendarDuplicateStatuses();
-          });
-          wrap.append(label, input);
-          return wrap;
+          input.addEventListener(type === 'text' ? 'input' : 'change', () => { onValue(input.value); refreshAiCalendarDuplicateStatuses(); }); wrap.append(label, input); return wrap;
         };
-
-        card.appendChild(makeField('日期', 'ai-calendar-date font-bold', 'date', row.date, value => { row.date = value; }));
-        const titleWrap = makeField('活動名稱 / 分類', 'ai-calendar-title font-extrabold', 'text', row.title, value => { row.title = value; }, '請確認完整活動名稱');
-        const typeSelect = document.createElement('select');
-        typeSelect.className = 'ai-calendar-type mt-1 w-full min-w-0 px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-bold text-slate-700';
-        EVENT_TYPES.map(type => [type.key, type.label]).forEach(([value, label]) => {
-          const option = document.createElement('option'); option.value = value; option.textContent = label; typeSelect.appendChild(option);
-        });
-        typeSelect.value = row.type || 'Event';
-        typeSelect.addEventListener('change', () => { row.type = typeSelect.value; });
-        typeSelect.setAttribute('aria-label', `第 ${idx + 1} 項類型`);
-        titleWrap.appendChild(typeSelect);
-        const venueWrap = document.createElement('fieldset');
-        venueWrap.className = 'flex flex-wrap gap-2 mt-2 text-[11px]';
-        venueWrap.setAttribute('aria-label', `第 ${idx + 1} 項場地`);
-        VENUES.forEach(venue => {
-          const label = document.createElement('label'); label.className = 'inline-flex items-center gap-1';
-          const input = document.createElement('input'); input.type = 'checkbox'; input.className = 'ai-calendar-venue'; input.value = venue.key; input.checked = row.venues?.includes(venue.key) || false;
-          input.addEventListener('change', () => { row.venues = [...venueWrap.querySelectorAll('input:checked')].map(field => field.value); });
-          label.append(input, document.createTextNode(venue.label)); venueWrap.appendChild(label);
-        });
-        titleWrap.appendChild(venueWrap);
-        card.appendChild(titleWrap);
-        card.appendChild(makeField('開始時間', 'ai-calendar-start font-bold text-center', 'time', row.startTime, value => {
-          row.startTime = value;
-          if ((!row.endTime && !row.invalidEndTime) || row.inferredEndTime) {
-            row.endTime = addMinutesToClock(value, 90);
-            row.inferredEndTime = true;
-            const endInput = card.querySelector('.ai-calendar-end');
-            if (endInput) endInput.value = row.endTime;
-          }
-        }));
-        card.appendChild(makeField('結束時間', 'ai-calendar-end font-bold text-center', 'time', row.endTime, value => { row.endTime = value; row.inferredEndTime = false; row.invalidEndTime = false; }));
-
-        const statusWrap = document.createElement('div');
-        statusWrap.className = 'flex flex-col gap-1 min-w-0';
-        const status = document.createElement('span');
-        status.className = 'ai-calendar-status text-[10px] font-bold';
-        status.textContent = row.notes || (row.confidence === 'low' ? 'AI 信心較低，請核對' : '檢查中');
-        statusWrap.appendChild(status);
-        const addButton = document.createElement('button'); addButton.type = 'button';
-        addButton.className = 'ai-calendar-add w-full min-w-0 px-2 py-2 rounded-lg bg-emerald-600 text-white text-[11px] font-bold whitespace-normal disabled:opacity-50 disabled:cursor-not-allowed';
-        addButton.textContent = '新增'; addButton.setAttribute('aria-label', `第 ${idx + 1} 項新增`);
-        addButton.addEventListener('click', () => openAiCalendarReview(row)); statusWrap.appendChild(addButton);
-        const replaceButton = document.createElement('button');
-        replaceButton.type = 'button';
-        replaceButton.className = 'ai-calendar-replace w-full min-w-0 px-2 py-2 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-[11px] font-bold whitespace-normal disabled:opacity-50 disabled:cursor-not-allowed';
-        replaceButton.textContent = '取代／修改原活動';
-        replaceButton.setAttribute('aria-label', `第 ${idx + 1} 項取代／修改原活動`);
-        replaceButton.addEventListener('click', () => replaceAiCalendarRow(row));
-        const targetSelect = document.createElement('select');
-        targetSelect.className = 'ai-calendar-target hidden w-full min-w-0 p-1 rounded border border-slate-300 text-[11px]';
-        targetSelect.setAttribute('aria-label', `第 ${idx + 1} 項原活動`);
-        targetSelect.addEventListener('change', () => { row.targetId = targetSelect.value; row.include = false; });
-        statusWrap.append(replaceButton, targetSelect);
-        if (row.notes || row.confidence === 'low') {
-          const note = document.createElement('span'); note.className = 'text-[10px] text-amber-700 break-words';
-          note.textContent = [row.confidence === 'low' ? 'AI 信心較低，請核對' : '', row.notes].filter(Boolean).join('；'); statusWrap.appendChild(note);
-        }
-        const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'ai-calendar-retry hidden text-[10px] text-amber-800 underline'; retry.textContent = '已核對日曆，重新允許匯入';
-        retry.addEventListener('click', () => { row._importUncertain = false; row.include = true; refreshAiCalendarDuplicateStatuses(); });
-        statusWrap.appendChild(retry);
-        if (row.inferredEndTime) {
-          const inferred = document.createElement('span');
-          inferred.className = 'text-[9px] text-slate-400';
-          inferred.textContent = '結束時間為預填';
-          statusWrap.appendChild(inferred);
-        }
-        card.appendChild(statusWrap);
-        const originals = document.createElement('div'); originals.className = 'ai-calendar-originals hidden lg:col-span-6 rounded-lg min-w-0';
-        card.appendChild(originals);
-        document.getElementById('ai-calendar-new-list').appendChild(card);
+        fields.appendChild(makeField('日期', 'ai-calendar-date font-bold', 'date', row.date, value => { row.date = value; }));
+        const titleWrap = makeField('活動名稱 / 分類', 'ai-calendar-title font-extrabold', 'text', row.title, value => { row.title = value; }, '請確認完整活動名稱'); titleWrap.classList.add('ai-calendar-edit-title');
+        const typeSelect = document.createElement('select'); typeSelect.className = 'ai-calendar-type mt-1 w-full min-w-0 px-2 py-1 rounded-lg border border-slate-300 bg-white text-slate-700';
+        EVENT_TYPES.forEach(type => { const option = document.createElement('option'); option.value = type.key; option.textContent = type.label; typeSelect.appendChild(option); }); typeSelect.value = row.type || 'Event'; typeSelect.setAttribute('aria-label', `第 ${idx + 1} 項類型`); typeSelect.addEventListener('change', () => { row.type = typeSelect.value; refreshAiCalendarDuplicateStatuses(); }); titleWrap.appendChild(typeSelect);
+        const venues = document.createElement('fieldset'); venues.className = 'flex flex-wrap gap-2 mt-2'; venues.setAttribute('aria-label', `第 ${idx + 1} 項場地`);
+        VENUES.forEach(venue => { const label = document.createElement('label'); label.className = 'inline-flex items-center gap-1'; const input = document.createElement('input'); input.type = 'checkbox'; input.className = 'ai-calendar-venue'; input.value = venue.key; input.checked = row.venues?.includes(venue.key) || false; input.addEventListener('change', () => { row.venues = [...venues.querySelectorAll('input:checked')].map(field => field.value); }); label.append(input, document.createTextNode(venue.label)); venues.appendChild(label); }); titleWrap.appendChild(venues); fields.appendChild(titleWrap);
+        fields.appendChild(makeField('開始時間', 'ai-calendar-start font-bold', 'time', row.startTime, value => { row.startTime = value; if ((!row.endTime && !row.invalidEndTime) || row.inferredEndTime) { row.endTime = addMinutesToClock(value, 90); row.inferredEndTime = true; const end = card.querySelector('.ai-calendar-end'); if (end) end.value = row.endTime; } }));
+        fields.appendChild(makeField('結束時間', 'ai-calendar-end font-bold', 'time', row.endTime, value => { row.endTime = value; row.inferredEndTime = false; row.invalidEndTime = false; }));
+        editor.appendChild(fields); card.appendChild(editor); aiCalendarResultList.appendChild(card);
       });
-      refreshAiCalendarDuplicateStatuses();
-      safeCreateIcons();
+      refreshAiCalendarDuplicateStatuses(); safeCreateIcons();
     }
 
     aiCalendarAnalyzeBtn?.addEventListener('click', startAiCalendarRecognition);

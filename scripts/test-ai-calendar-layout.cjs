@@ -24,7 +24,7 @@ window.getAiLayoutDraft=()=>JSON.stringify(aiCalendarRows);
  const errors=[],blocked=[],records=[];
  try{
   for(const width of [1440,730,640,375,320]){
-   const page=await browser.newPage({viewport:{width,height:900}});page.on('pageerror',error=>errors.push(error.message));
+   const page=await browser.newPage({viewport:{width,height:1000},locale:'en-GB'});page.on('pageerror',error=>errors.push(error.message));
    await page.route('**/*',route=>{
     const url=route.request().url();
     if(url==='https://whiteclub-layout.invalid/')return route.fulfill({contentType:'text/html',body:fixture});
@@ -34,59 +34,64 @@ window.getAiLayoutDraft=()=>JSON.stringify(aiCalendarRows);
    });
    await page.goto('https://whiteclub-layout.invalid/');await page.waitForTimeout(250);
    await page.evaluate(()=>document.getElementById('app-startup-loading')?.remove());
-   const button=page.locator('#btn-open-ai-calendar-import');await button.click();await page.evaluate(()=>window.seedAiLayout());await page.waitForTimeout(100);
+   const button=page.locator('#btn-open-ai-calendar-import');await button.click();await page.evaluate(()=>window.seedAiLayout());
+   assert.equal(await page.locator('#ai-calendar-result-list > .ai-calendar-review-row').count(),1);
+   assert.equal(await page.locator('#ai-calendar-similar-section, #ai-calendar-new-section, .ai-calendar-originals').count(),0,`${width}: no grouped sections or duplicated original panel`);
+   assert.equal(await page.locator('#ai-calendar-source').evaluate(el=>el.open),false,`${width}: source/settings collapse when results are ready`);
+   const row=page.locator('[data-ai-calendar-row="0"]');
+   assert.ok(await row.evaluate(el=>el.classList.contains('ai-calendar-highlight')));
+   assert.ok(await row.locator('.ai-calendar-comparison').isVisible());
+   assert.equal(await row.locator('.ai-calendar-editor').evaluate(el=>el.open),false);
+   await row.locator('.ai-calendar-editor > summary').click();
    const geometry=await page.evaluate(()=>{
-    const modal=document.querySelector('#modal-ai-calendar-import .modal-dialog');
-    const rect=modal.getBoundingClientRect(),button=document.getElementById('btn-open-ai-calendar-import').getBoundingClientRect();
-    const fields=[...modal.querySelectorAll('input:not([type=file]),select')].filter(field=>field.getBoundingClientRect().width>0).map(field=>({label:field.getAttribute('aria-label')||field.id,width:field.getBoundingClientRect().width,right:field.getBoundingClientRect().right}));
+    const modal=document.querySelector('#modal-ai-calendar-import .modal-dialog'),rect=modal.getBoundingClientRect();
+    const fields=[...modal.querySelectorAll('input:not([type=file]),select')].filter(field=>field.getBoundingClientRect().width>0).map(field=>({width:field.getBoundingClientRect().width,right:field.getBoundingClientRect().right}));
     const key=document.getElementById('btn-ai-calendar-header-key').getBoundingClientRect(),close=document.getElementById('btn-close-ai-calendar-import').getBoundingClientRect();
-    return {viewport:innerWidth,left:rect.left,right:rect.right,scrollWidth:modal.scrollWidth,clientWidth:modal.clientWidth,buttonRight:button.right,fields,key:{left:key.left,right:key.right,top:key.top,width:key.width},close:{left:close.left,right:close.right,top:close.top}};
+    return {viewport:innerWidth,left:rect.left,right:rect.right,scrollWidth:modal.scrollWidth,clientWidth:modal.clientWidth,fields,key:{left:key.left,right:key.right,top:key.top,width:key.width},close:{left:close.left,right:close.right,top:close.top}};
    });
-   records.push(geometry);assert.ok(geometry.left>=0&&geometry.right<=width+1,`${width}: modal fits viewport`);assert.ok(geometry.scrollWidth<=geometry.clientWidth+1,`${width}: no modal horizontal overflow`);
-   assert.ok(geometry.buttonRight<=width+1,`${width}: top AI button visible within viewport`);
-   assert.ok(geometry.fields.every(field=>field.width>0&&field.right<=geometry.right+1),`${width}: all editable fields fit`);
-   assert.ok(geometry.key.width>0&&geometry.key.left>=(geometry.left+geometry.right)/2&&geometry.key.right<=geometry.close.left+1&&geometry.close.right<=geometry.right,`${width}: AI Key beside close at modal top right`);
-   assert.ok(Math.abs(geometry.key.top-geometry.close.top)<10,`${width}: AI Key and close share the header row`);
-   const warning=await page.evaluate(()=>{
-    const heading=document.querySelector('#ai-calendar-similar-section .ai-calendar-section-heading');
-    const originals=document.querySelector('.ai-calendar-originals'),originalHeading=originals.querySelector('.ai-calendar-original-heading'),status=document.querySelector('.ai-calendar-status');
-    const style=el=>{const css=getComputedStyle(el);return {fontSize:parseFloat(css.fontSize),color:css.color,background:css.backgroundColor,borderLeft:parseFloat(css.borderLeftWidth),weight:parseInt(css.fontWeight,10)};};
-    return {heading:style(heading),originals:style(originals),originalHeading:style(originalHeading),status:style(status),title:style(document.querySelector('.ai-calendar-title')),button:style(document.querySelector('.ai-calendar-replace')),overflow:originals.scrollWidth>originals.clientWidth+1};
-   });
-   assert.equal(warning.heading.fontSize,18,`${width}: enlarged section heading`);assert.equal(warning.heading.color,'rgb(185, 28, 28)',`${width}: nonempty similar heading is red`);
-   assert.equal(warning.status.fontSize,14,`${width}: readable status`);assert.equal(warning.status.color,'rgb(185, 28, 28)',`${width}: possible match status is red`);
-   assert.equal(warning.originals.fontSize,16,`${width}: enlarged original event details`);assert.equal(warning.originals.background,'rgb(254, 242, 242)',`${width}: pale-red comparison panel`);assert.equal(warning.originals.borderLeft,5);
-   assert.equal(warning.originalHeading.fontSize,17);assert.equal(warning.originalHeading.color,'rgb(185, 28, 28)');assert.ok(warning.originalHeading.weight>=800);
-   assert.equal(warning.title.fontSize,14);assert.equal(warning.button.fontSize,14);assert.equal(warning.overflow,false,`${width}: comparison details wrap without overflow`);
-   if(width===1440||width===375){
-    await page.locator('#modal-ai-calendar-import .modal-dialog > .overflow-y-auto').evaluate(el=>{el.scrollTop=el.scrollHeight;});
-    await page.locator('.ai-calendar-originals').scrollIntoViewIfNeeded();
-    await page.screenshot({path:`/tmp/whiteclub-ai-${width}.png`});
-   }
-   assert.equal(await page.locator('.ai-calendar-operation').count(),0,`${width}: no operation dropdown`);
-   await page.locator('.ai-calendar-replace').click();
-   assert.ok(await page.locator('.ai-calendar-target').isVisible(),`${width}: explicit original-event selector visible`);
-   const targetGeometry=await page.locator('.ai-calendar-target').evaluate(el=>({left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width}));
-   assert.ok(targetGeometry.width>0&&targetGeometry.left>=geometry.left&&targetGeometry.right<=geometry.right+1,`${width}: original-event selector fits`);
-   const before=await page.evaluate(()=>window.getAiLayoutDraft());await page.locator('#btn-ai-calendar-header-key').click();assert.ok(await page.locator('#modal-ai-settings').isVisible());
-   assert.equal(await page.locator('#modal-ai-settings').evaluate(el=>getComputedStyle(el).zIndex),'150');await page.locator('#btn-close-ai-settings').click();
-   assert.ok(await page.locator('#modal-ai-calendar-import').isVisible());assert.equal(await page.evaluate(()=>window.getAiLayoutDraft()),before);
-   assert.equal(await page.locator('#ai-calendar-new-count').textContent(),'0');
-   assert.equal(await page.locator('#ai-calendar-similar-count').textContent(),'1');
-   assert.ok(await page.locator('.ai-calendar-originals').isVisible(),`${width}: original comparison is visible`);
-   await page.locator('.ai-calendar-target').selectOption('two');await page.locator('.ai-calendar-replace').click();
-   assert.ok(await page.locator('#modal-ai-calendar-review').isVisible(),`${width}: replacement asks for review before write`);
+   records.push(geometry);assert.ok(geometry.left>=0&&geometry.right<=width+1,`${width}: modal fits`);assert.ok(geometry.scrollWidth<=geometry.clientWidth+1,`${width}: no horizontal overflow`);
+   assert.ok(geometry.fields.every(field=>field.width>0&&field.right<=geometry.right+1),`${width}: expanded fields fit`);
+   assert.ok(geometry.key.width>0&&geometry.key.left>=(geometry.left+geometry.right)/2&&geometry.key.right<=geometry.close.left+1&&geometry.close.right<=geometry.right,`${width}: AI Key beside close`);
+   assert.ok(Math.abs(geometry.key.top-geometry.close.top)<10);
+   const fonts=await row.evaluate(el=>({name:getComputedStyle(el.querySelector('.ai-calendar-name')).fontSize,comparison:getComputedStyle(el.querySelector('.ai-calendar-comparison')).fontSize,status:getComputedStyle(el.querySelector('.ai-calendar-status')).fontSize,title:getComputedStyle(el.querySelector('.ai-calendar-title')).fontSize,color:getComputedStyle(el.querySelector('.ai-calendar-status')).color,overflow:el.scrollWidth>el.clientWidth+1}));
+   assert.equal(fonts.name,'18px');assert.equal(fonts.comparison,'16px');assert.equal(fonts.status,'13px');assert.equal(fonts.title,'14px');assert.equal(fonts.color,'rgb(185, 28, 28)');assert.equal(fonts.overflow,false);
+   await row.locator('.ai-calendar-editor > summary').click();
+   await row.locator('.ai-calendar-replace').click();
+   assert.ok(await row.locator('.ai-calendar-target').isVisible());
+   const targetGeometry=await row.locator('.ai-calendar-target').evaluate(el=>({left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width}));
+   assert.ok(targetGeometry.width>0&&targetGeometry.left>=geometry.left&&targetGeometry.right<=geometry.right+1);
+   const before=await page.evaluate(()=>window.getAiLayoutDraft());await page.locator('#btn-ai-calendar-header-key').click();assert.ok(await page.locator('#modal-ai-settings').isVisible());await page.locator('#btn-close-ai-settings').click();
+   assert.equal(await page.evaluate(()=>window.getAiLayoutDraft()),before);
+   await row.locator('.ai-calendar-target').selectOption('two');await row.locator('.ai-calendar-replace').click();
+   assert.ok(await page.locator('#modal-ai-calendar-review').isVisible());
    const review=await page.locator('#modal-ai-calendar-review .modal-dialog').evaluate(el=>({left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,scroll:el.scrollWidth,width:el.clientWidth}));
-   assert.ok(review.left>=0&&review.right<=width+1&&review.scroll<=review.width+1,`${width}: review comparison fits without horizontal scrolling`);
+   assert.ok(review.left>=0&&review.right<=width+1&&review.scroll<=review.width+1);
    assert.match(await page.locator('#ai-calendar-review-original').textContent(),/2026-12-13/);assert.match(await page.locator('#ai-calendar-review-draft').textContent(),/2026-12-15/);
-   await page.locator('#btn-cancel-ai-calendar-review').click();assert.ok(!(await page.locator('#modal-ai-calendar-review').isVisible()));
-   await page.locator('.ai-calendar-title').fill('全新活動');
-   assert.equal(await page.locator('#ai-calendar-similar-count').textContent(),'0');assert.ok(await page.locator('#ai-calendar-similar-empty').isVisible());assert.ok(!(await page.locator('.ai-calendar-originals').isVisible()));
-   assert.equal(await page.locator('#ai-calendar-similar-section .ai-calendar-section-heading').evaluate(el=>getComputedStyle(el).color),'rgb(30, 41, 59)',`${width}: empty similar section returns to neutral`);
-   assert.equal(await page.locator('.ai-calendar-status').evaluate(el=>getComputedStyle(el).color),'rgb(4, 120, 87)',`${width}: nonmatching row keeps green status`);
-   await page.locator('#btn-close-ai-calendar-import').click();assert.ok(await page.locator('#modal-ai-calendar-import').evaluate(el=>el.classList.contains('hidden')));
-   await button.click();assert.equal(await page.evaluate(()=>window.getAiLayoutDraft()),'[]');assert.ok(!(await page.locator('#ai-calendar-results').isVisible()));await page.close();
-   console.log(`PASS ${width}px: AI Key preserves draft; screenshot close/reopen resets draft; modal and fields fit`);
+   await page.locator('#btn-cancel-ai-calendar-review').click();
+   await row.locator('.ai-calendar-editor > summary').click();await row.locator('.ai-calendar-title').fill('全新活動');
+   assert.ok(!(await row.evaluate(el=>el.classList.contains('ai-calendar-highlight'))));assert.ok(!(await row.locator('.ai-calendar-comparison').isVisible()));assert.equal(await row.locator('.ai-calendar-status').textContent(),'新活動');
+   assert.equal(await row.locator('.ai-calendar-status').evaluate(el=>getComputedStyle(el).color),'rgb(100, 116, 139)');
+   // Four scenarios in the approved reference; same start but differing END is tested separately in DOM/payload suite.
+   await page.evaluate(()=>{
+    const event=(id,title,date,startTime,endTime)=>({id,title,date,startTime,endTime,updated:'v1',type:'Event',venues:['2F']});
+    const draft=(title,date,startTime,endTime)=>({title,date,startTime,endTime,type:'Event',venues:['2F'],include:true,confidence:'high',notes:''});
+    aiCalendarFreshEvents=[event('japan','【深度文化】解讀你不知道的日本','2027-01-26','13:00','14:30'),event('coffee','【咖啡品味】手沖咖啡體驗','2027-01-26','19:00','20:30'),event('walk','【城市漫遊】香港建築導賞','2027-01-28','14:00','15:30')];
+    aiCalendarRows=[draft('【深度文化】解讀你不知道的日本','2027-01-26','14:00','15:30'),draft('【咖啡品味】手沖咖啡體驗','2027-01-27','19:00','20:30'),draft('【城市漫遊】香港建築導賞','2027-01-28','14:00','15:30'),draft('【生活美學】香水工作坊','2027-01-29','19:00','20:30')];renderAiCalendarResults();
+   });
+   assert.equal(await page.locator('#ai-calendar-result-list > .ai-calendar-review-row').count(),4);assert.equal(await page.locator('.ai-calendar-highlight').count(),2);
+   assert.match(await page.locator('#ai-calendar-dedupe-summary').textContent(),/2 項需核對 · 1 項已存在 · 1 項新增/);
+   for(let i=0;i<4;i++){
+    const item=page.locator(`[data-ai-calendar-row="${i}"]`);
+    const style=await item.evaluate(el=>({background:getComputedStyle(el).backgroundColor,status:getComputedStyle(el.querySelector('.ai-calendar-status')).color,overflow:el.scrollWidth>el.clientWidth+1}));
+    assert.equal(style.background,i<2?'rgb(255, 241, 242)':'rgb(255, 255, 255)');assert.equal(style.status,i<2?'rgb(185, 28, 28)':'rgb(100, 116, 139)');assert.equal(style.overflow,false,`${width}: scenario ${i+1} wraps`);
+   }
+   const exact=page.locator('[data-ai-calendar-row="2"]');assert.match(await exact.locator('.ai-calendar-status').textContent(),/日期時間相同 · 已存在/);assert.ok(await exact.locator('.ai-calendar-skip').isVisible());assert.ok(!(await exact.locator('.ai-calendar-replace').isVisible()));assert.ok(!(await exact.locator('.ai-calendar-add').isVisible()));
+   assert.match(await page.locator('[data-ai-calendar-row="0"] .ai-calendar-comparison').textContent(),/原 13:00–14:30 → 新 14:00–15:30/);
+   assert.match(await page.locator('[data-ai-calendar-row="1"] .ai-calendar-comparison').textContent(),/原 26\/01\/2027 → 新 27\/01\/2027/);
+   if(width===1440){await page.locator('#modal-ai-calendar-import .modal-dialog > .overflow-y-auto').evaluate(el=>{el.scrollTop=0;});await page.locator('#modal-ai-calendar-import .modal-dialog').screenshot({path:'/home/ubuntu/white-club-simple-review-desktop.png'});}
+   if(width===375){await page.locator('[data-ai-calendar-row="0"]').scrollIntoViewIfNeeded();await page.locator('#modal-ai-calendar-import .modal-dialog').screenshot({path:'/home/ubuntu/white-club-simple-review-mobile.png'});}
+   await page.locator('#btn-close-ai-calendar-import').click();await button.click();assert.equal(await page.evaluate(()=>window.getAiLayoutDraft()),'[]');assert.ok(!(await page.locator('#ai-calendar-results').isVisible()));assert.equal(await page.locator('#ai-calendar-source').evaluate(el=>el.open),true);await page.close();
+   console.log(`PASS ${width}px: unified compact list; only changed-date/time rows highlighted; exact/new rows neutral; editor/selector/review fit; no writes`);
   }
   assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);console.log('Five viewport checks passed; zero page errors; zero live API/service requests.');
  }finally{fs.writeFileSync('/tmp/whiteclub-ai-layout.json',JSON.stringify({records,errors,blocked},null,2));await browser.close();}
